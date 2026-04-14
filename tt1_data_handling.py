@@ -300,16 +300,13 @@ class TT1Machine:
 
         # Plot PF coils
         for i, coil in enumerate(self.pf_active.coil):
-
             Total_element = len(coil.element)
             print(f"Coil: {coil.name}, Total Elements: {Total_element}")
-            for j, elem in enumerate(coil.element):
-                print(elem)
-                geometry = elem.geometry                
-                r_center = geometry.rectangle.r
-                z_center = geometry.rectangle.z
-                width = geometry.rectangle.width
-                height = geometry.rectangle.height
+            for j, elem in enumerate(coil.element):          
+                r_center = elem.r
+                z_center = elem.z
+                width = elem.dr
+                height = elem.dz
 
                 r_lower_left = r_center - (width / 2)
                 z_lower_left = z_center - (height / 2)
@@ -318,11 +315,11 @@ class TT1Machine:
                     (r_lower_left, z_lower_left), 
                     width, 
                     height, 
-                    linewidth=1.5, 
+                    linewidth=1, 
                     edgecolor='brown', 
                     facecolor=color_cycle[i % len(color_cycle)], 
                     label=f'PF Coils ({coil.name})' if j == 0 else "",
-                    alpha=0.5                    
+                    alpha=0.6                    
                 )
                 ax.add_patch(rect_patch)            
 
