@@ -1,0 +1,404 @@
+# -*- coding: utf-8 -*-
+"""
+Created on Wed Mar 25 10:00:00 2026
+
+@author: apiwat
+"""
+
+import numpy as np
+from dataclasses import dataclass, field
+from scipy.interpolate import interp1d
+import imas
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+
+# -------------------------------------------------------------------------------------------------
+# --- Data Structures for TT-1 Data Handling ---
+# -------------------------------------------------------------------------------------------------
+
+@dataclass
+class SensorGeometry:
+    """IMAS-compliant data structure for sensor geometry."""
+    r: float
+    z: float
+    angle_pol: float = 0.0
+    angle_tor: float = 0.0
+    name: str = ""
+
+@dataclass
+class SensorData:
+    """IMAS-compliant data structure for sensor time-series data."""
+    time: np.ndarray = field(default_factory=lambda: np.array([]))
+    data: np.ndarray = field(default_factory=lambda: np.array([]))
+
+@dataclass
+class FluxLoop:
+    """IMAS-compliant data structure for a single flux loop."""
+    identifier: str
+    position: list[SensorGeometry]
+    measure: SensorData
+
+@dataclass
+class BProbe:
+    """IMAS-compliant data structure for a single magnetic probe."""
+    identifier: str
+    position: SensorGeometry
+    measure: SensorData
+
+@dataclass
+class MagneticsIDS:
+    """IMAS-compliant data structure for magnetics data."""
+    flux_loop: list[FluxLoop] = field(default_factory=list)
+    b_field_pol_probe: list[BProbe] = field(default_factory=list)
+    ip: list[SensorData] = field(default_factory=list)
+
+@dataclass
+class CoilElement:
+    """IMAS-compliant data structure for a single coil element."""
+    r: float
+    z: float
+    dr: float
+    dz: float
+    area: float
+
+@dataclass
+class PFCoil:
+    """IMAS-compliant data structure for a single PF coil."""
+    name: str
+    element: list[CoilElement]
+    current: SensorData
+    turns: int = 1
+
+@dataclass
+class PFActiveIDS:
+    """IMAS-compliant data structure for active PF coils."""
+    coil: list[PFCoil] = field(default_factory=list)
+
+@dataclass
+class WallElement:
+    """IMAS-compliant data structure for a wall element (limiter or vessel)."""
+    name: str = ""
+    r: np.ndarray = field(default_factory=lambda: np.array([]))
+    z: np.ndarray = field(default_factory=lambda: np.array([]))
+
+@dataclass
+class WallIDS:
+    """IMAS-compliant data structure for the vacuum vessel wall."""
+    vessel: list[WallElement] = field(default_factory=list)
+    limiter: list[WallElement] = field(default_factory=list)
+
+# -------------------------------------------------------------------------------------------------
+# --- Main Class for TT-1 Data Handling ---
+# -------------------------------------------------------------------------------------------------
+
+class TT1Machine:
+    """
+    A class to handle TT-1 data, including loading from IMAS and providing snapshots.
+    """
+    def __init__(self, shot: int, run: int = 1001):
+        """
+        Initializes the TT1Machine with empty data structures and database info.
+        
+        :param shot: The shot number.
+        :param run: The run number, defaults to 1001.
+        """
+        self.shot = shot
+        self.run = run
+        self.pf_active = PFActiveIDS()
+        self.magnetics = MagneticsIDS()
+        self.wall = WallIDS()
+        self.user = 'apiwat'
+        self.machine = 'tt1'
+
+    def load_discharge(self):
+        """
+        Loads discharge data from the IMAS database.
+        """
+        try:
+            path = f"/Users/{self.user}/Public/imasdb/{self.machine.upper()}/4/{self.shot}/{self.run}"
+            db_entry = imas.DBEntry(f"imas:hdf5?path={path}", "r")
+
+            # Fetch PF active coils data
+            pf_active_ids = db_entry.get('pf_active')
+            for coil_data in pf_active_ids.coil:
+                elements = [
+                    CoilElement(
+                        r=float(elem.geometry.rectangle.r), 
+                        z=float(elem.geometry.rectangle.z), 
+                        dr=float(elem.geometry.rectangle.width), 
+                        dz=float(elem.geometry.rectangle.height),
+                        area=float(elem.geometry.rectangle.width) * float(elem.geometry.rectangle.height)
+                    ) for elem in coil_data.element
+                ]
+                pf_coil = PFCoil(
+                    name=coil_data.name,
+                    element=elements,
+                    current=SensorData(
+                        time=coil_data.current.time,
+                        data=coil_data.current.data
+                    ),
+                    turns=coil_data.element[0].turns_with_sign
+                )
+                self.pf_active.coil.append(pf_coil)
+
+            # Fetch magnetics data
+            magnetics_ids = db_entry.get('magnetics')
+            for i, fl_data in enumerate(magnetics_ids.flux_loop):
+                positions = [SensorGeometry(r=float(pos.r), z=float(pos.z), angle_tor=float(pos.phi)) for pos in fl_data.position]
+                flux_loop = FluxLoop(
+                    identifier=getattr(fl_data, 'name', f"F{i}"),
+                    position=positions,
+                    measure=SensorData(
+                        time=fl_data.flux.time, 
+                        data=fl_data.flux.data 
+                    )
+                )
+                self.magnetics.flux_loop.append(flux_loop)
+
+            for i, bp_data in enumerate(magnetics_ids.b_field_pol_probe):
+                b_probe = BProbe(
+                    identifier=getattr(bp_data, 'name', f"GBP{i+1}T"),
+                    position=SensorGeometry(
+                        r=float(bp_data.position.r),
+                        z=float(bp_data.position.z),
+                        angle_pol=float(getattr(bp_data, 'poloidal_angle', 0.0)),   # TODO: Fix this
+                        angle_tor=float(getattr(bp_data, 'toroidal_angle', 0.0))    # TODO: Fix this
+                    ),
+                    measure=SensorData(
+                        time=bp_data.field.time,
+                        data=bp_data.field.data
+                    )
+                )
+                self.magnetics.b_field_pol_probe.append(b_probe)
+
+            # Fetch plasma current (IP)
+            for i in range(2):
+                try:
+                    if hasattr(magnetics_ids, 'method') and len(magnetics_ids.method) > i and len(magnetics_ids.method[i].ip.data) > 0:
+                        ip_node = magnetics_ids.method[i].ip
+                        self.magnetics.ip.append(SensorData(time=np.array(ip_node.time), data=np.array(ip_node.data)))
+                    elif hasattr(magnetics_ids, 'ip') and len(magnetics_ids.ip) > i and len(magnetics_ids.ip[i].data) > 0:
+                        ip_node = magnetics_ids.ip[i]
+                        self.magnetics.ip.append(SensorData(time=np.array(ip_node.time), data=np.array(ip_node.data)))
+                except (IndexError, AttributeError):
+                    pass
+
+            # Fetch wall data
+            wall_ids = db_entry.get('wall')
+            if len(wall_ids.description_2d) > 0:
+                desc_2d = wall_ids.description_2d[0]
+                
+                # Limiter
+                for i, lim in enumerate(desc_2d.limiter.unit):
+                    if len(lim.outline.r) > 0:
+                        self.wall.limiter.append(WallElement(
+                            name=getattr(lim, 'name', f'limiter_{i}'),
+                            r=np.array(lim.outline.r),
+                            z=np.array(lim.outline.z)
+                        ))
+                
+                # Vessel
+                for i, ves in enumerate(desc_2d.vessel.unit):
+                    if hasattr(ves, 'annular') and hasattr(ves.annular, 'centreline') and len(ves.annular.centreline.r) > 0:
+                        self.wall.vessel.append(WallElement(
+                            name=getattr(ves, 'name', f'vessel_{i}'),
+                            r=np.array(ves.annular.centreline.r),
+                            z=np.array(ves.annular.centreline.z)
+                        ))
+
+            db_entry.close()
+
+        except Exception as e:
+            print(f"An error occurred while loading discharge data: {e}")
+
+    def get_snapshot(self, time_point: float) -> dict:
+        """
+        Interpolates the data at a specific time point.
+        
+        :param time_point: The time in seconds to interpolate the data at.
+        :return: A dictionary with interpolated values for PF currents, flux loops, and B-probes.
+        """
+        snapshot = {
+            'pf_currents': [],
+            'flux_loops': [],
+            'b_probes': []
+        }
+
+        # Interpolate PF coil currents
+        for coil in self.pf_active.coil:
+            if coil.current.time.size > 0:
+                f = interp1d(coil.current.time, coil.current.data, bounds_error=False, fill_value="extrapolate")
+                snapshot['pf_currents'].append(f(time_point))
+
+        # Interpolate flux loop data
+        for fl in self.magnetics.flux_loop:
+            if fl.measure.time.size > 0:
+                f = interp1d(fl.measure.time, fl.measure.data, bounds_error=False, fill_value="extrapolate")
+                snapshot['flux_loops'].append(f(time_point))
+
+        # Interpolate B-probe data
+        for bp in self.magnetics.b_field_pol_probe:
+            if bp.measure.time.size > 0:
+                f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
+                snapshot['b_probes'].append(f(time_point))
+
+        return snapshot
+
+    def print_coordinates(self) -> None:
+        """
+        Prints the coordinates of each coil and magnetic sensor positions.
+        """
+        print("--- PF Coils ---")
+        for coil in self.pf_active.coil:
+            for i, elem in enumerate(coil.element):
+                print(f"Coil: {coil.name}, Element: {i} -> R: {elem.r:.4f}, Z: {elem.z:.4f}")
+
+        print("\n--- Flux Loops ---")
+        for fl in self.magnetics.flux_loop:
+            for i, pos in enumerate(fl.position):
+                print(f"Flux Loop: {fl.identifier}, Position: {i} -> R: {pos.r:.4f}, Z: {pos.z:.4f}")
+
+        print("\n--- Magnetic Probes (B-Probes) ---")
+        for bp in self.magnetics.b_field_pol_probe:
+            print(f"B-Probe: {bp.identifier} -> R: {bp.position.r:.4f}, Z: {bp.position.z:.4f}")
+
+    def plot_geometry(self):
+        """Plots the vessel wall, limiters, PF coils, and magnetic sensors."""
+
+        color_cycle = ['k', 'r', 'b', 'g', 'c', 'm', 'y']  # black, red, blue, green, cyan, magenta, yellow
+
+        fig, ax = plt.subplots(figsize=(6, 8))
+
+        # Plot Limiters
+        for i, lim in enumerate(self.wall.limiter):
+            if len(lim.r) > 0 and len(lim.z) > 0:
+                # We'll label just the first limiter to avoid duplicate legends
+                ax.plot(lim.r, lim.z, 'grey', linewidth=1, label=lim.name if i == 0 else "")
+
+        # Plot Vessel
+        for i, ves in enumerate(self.wall.vessel):
+            if len(ves.r) > 0 and len(ves.z) > 0:
+                # We'll label just the first vessel part
+                ax.plot(ves.r, ves.z, 'k-', linewidth=2, label=ves.name if i == 0 else "")
+
+        # Plot B-probes
+        if self.magnetics.b_field_pol_probe:
+            R_bprobe = [probe.position.r for probe in self.magnetics.b_field_pol_probe]
+            Z_bprobe = [probe.position.z for probe in self.magnetics.b_field_pol_probe]
+            ax.plot(R_bprobe, Z_bprobe, 'bs', markersize=4, label='B-probes')
+
+        # Plot flux loops
+        if self.magnetics.flux_loop:
+            R_flux = []
+            Z_flux = []
+            for loop in self.magnetics.flux_loop:
+                if len(loop.position) > 0:
+                    R_flux.append(loop.position[0].r)
+                    Z_flux.append(loop.position[0].z)
+            if R_flux:
+                ax.plot(R_flux, Z_flux, 'ro', markersize=4, label='Flux loops')
+
+        # Plot PF coils
+        for i, coil in enumerate(self.pf_active.coil):
+
+            Total_element = len(coil.element)
+            print(f"Coil: {coil.name}, Total Elements: {Total_element}")
+            for j, elem in enumerate(coil.element):
+                print(elem)
+                geometry = elem.geometry                
+                r_center = geometry.rectangle.r
+                z_center = geometry.rectangle.z
+                width = geometry.rectangle.width
+                height = geometry.rectangle.height
+
+                r_lower_left = r_center - (width / 2)
+                z_lower_left = z_center - (height / 2)
+
+                rect_patch = patches.Rectangle(
+                    (r_lower_left, z_lower_left), 
+                    width, 
+                    height, 
+                    linewidth=1.5, 
+                    edgecolor='brown', 
+                    facecolor=color_cycle[i % len(color_cycle)], 
+                    label=f'PF Coils ({coil.name})' if j == 0 else "",
+                    alpha=0.5                    
+                )
+                ax.add_patch(rect_patch)            
+
+        ax.set_xlabel('R [m]')
+        ax.set_ylabel('Z [m]')
+        ax.set_aspect('equal')
+        ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+        ax.grid(True)
+        plt.title('Wall and Magnetic Sensors')
+        plt.tight_layout()
+        plt.show()
+
+    def plot_signals(self):
+        """Plots signals from flux loops, B-probes, plasma current, and PF coils."""
+        fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True)
+
+        # 1. Plot Flux loops (F0 to F4)
+        for i in range(5):
+            if i < len(self.magnetics.flux_loop):
+                flux_loop = self.magnetics.flux_loop[i].measure
+                if len(flux_loop.data) > 0:
+                    axes[0].plot(flux_loop.time, flux_loop.data, label=f'{self.magnetics.flux_loop[i].identifier} (Loop {i})')
+
+        axes[0].set_ylabel('Flux [Wb]')
+        axes[0].set_title('Flux Loops (F0 - F4)')
+        axes[0].legend(loc='center left', bbox_to_anchor=(1, 0.5))
+        axes[0].grid(True)
+
+        # 2. Plot B-field Poloidal Probes (GBP1T to GBP12T)
+        for i in range(12):
+            if i < len(self.magnetics.b_field_pol_probe):
+                probe = self.magnetics.b_field_pol_probe[i].measure
+                if len(probe.data) > 0:
+                    axes[1].plot(probe.time, probe.data, label=self.magnetics.b_field_pol_probe[i].identifier)
+
+        axes[1].set_ylabel('Magnetic Field [T]')
+        axes[1].set_title('Poloidal B-field Probes')
+        axes[1].legend(loc='center left', bbox_to_anchor=(1, 0.5), ncol=2)
+        axes[1].grid(True)
+
+        # 3. Plot Plasma Current (IP1 and IP2)
+        for i, ip_data in enumerate(self.magnetics.ip):
+            if len(ip_data.data) > 0:
+                axes[2].plot(ip_data.time, ip_data.data, label=f'IP{i+1}')
+
+        axes[2].set_ylabel('Current [A]')
+        axes[2].set_title('Plasma Current (IP)')
+        axes[2].legend(loc='center left', bbox_to_anchor=(1, 0.5))
+        axes[2].grid(True)
+
+        # 4. Plot PF Coils Current
+        for coil in self.pf_active.coil:
+            if len(coil.current.data) > 0:
+                axes[3].plot(coil.current.time, coil.current.data, label=f'{coil.name}')
+
+        axes[3].set_xlabel('Time [s]')
+        axes[3].set_ylabel('Current [A]')
+        axes[3].set_title('PF Coils Current')
+        axes[3].legend(loc='center left', bbox_to_anchor=(1, 0.5), ncol=2)
+        axes[3].grid(True)
+
+        plt.tight_layout()
+        plt.show()
+
+if __name__ == '__main__':
+    # Example usage:
+    shot_num = 1641  # Replace with a real shot number
+    tt1 = TT1Machine(shot=shot_num)
+    tt1.load_discharge()
+    
+    time_to_interpolate = 0.35  # Replace with a time of interest
+    interpolated_data = tt1.get_snapshot(time_to_interpolate)
+    
+    print(f"Interpolated data at t={time_to_interpolate}s:")
+    print("PF Currents:", interpolated_data['pf_currents'])
+    print("Flux Loops:", interpolated_data['flux_loops'])
+    print("B-Probes:", interpolated_data['b_probes'])
+
+    tt1.print_coordinates()
