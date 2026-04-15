@@ -58,6 +58,15 @@ class GreenMatrixGenerator:
         """
         Calculates the Green's function for Magnetic Field components.
         Used for B-Probe (Mirnov coil) simulated signals.
+
+        Note:
+        $R_s$ (Major Radius): If you take a tape measure 
+        from the exact center pole of the tokamak and walk horizontally outward 
+        until you hit the PF coil wire, that distance is $R_s$. 
+        It literally dictates how big the circular loop is.
+        $z_s$ (Vertical Elevation): If you stand on the exact equatorial midplane ($z=0$) 
+        directly under (or over) the coil, the distance straight up or down to the wire 
+        is $z_s$. Positive values are above the midplane; negative values are below.
         
         Returns:
             (G_Br, G_Bz) (tuple): Radial and Vertical fields per Ampere (Tesla/A).

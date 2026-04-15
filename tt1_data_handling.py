@@ -161,8 +161,8 @@ class TT1Machine:
                     position=SensorGeometry(
                         r=float(bp_data.position.r),
                         z=float(bp_data.position.z),
-                        angle_pol=float(getattr(bp_data, 'poloidal_angle', 0.0)),   # TODO: Fix this
-                        angle_tor=float(getattr(bp_data, 'toroidal_angle', 0.0))    # TODO: Fix this
+                        angle_pol=float(getattr(bp_data, 'poloidal_angle', None)),   # TODO: Fix this
+                        angle_tor=float(getattr(bp_data, 'toroidal_angle', None))    # TODO: Fix this
                     ),
                     measure=SensorData(
                         time=bp_data.field.time,
@@ -221,7 +221,7 @@ class TT1Machine:
         snapshot = {
             'pf_currents': [],
             'flux_loops': [],
-            'b_probes': []
+            'b_field_pol_probes': []
         }
 
         # Interpolate PF coil currents
@@ -240,7 +240,7 @@ class TT1Machine:
         for bp in self.magnetics.b_field_pol_probe:
             if bp.measure.time.size > 0:
                 f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['b_probes'].append(f(time_point))
+                snapshot['b_field_pol_probes'].append(f(time_point))
 
         return snapshot
 
@@ -332,7 +332,7 @@ class TT1Machine:
         plt.tight_layout()
         plt.show()
 
-    def plot_signals(self):
+    def plot_signals(self, t_left: float = None, t_right: float = None):
         """Plots signals from flux loops, B-probes, plasma current, and PF coils."""
         fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True)
 
@@ -342,6 +342,9 @@ class TT1Machine:
                 flux_loop = self.magnetics.flux_loop[i].measure
                 if len(flux_loop.data) > 0:
                     axes[0].plot(flux_loop.time, flux_loop.data, label=f'{self.magnetics.flux_loop[i].identifier} (Loop {i})')
+
+        if t_left is not None and t_right is not None:
+            axes[0].set_xlim(t_left, t_right)
 
         axes[0].set_ylabel('Flux [Wb]')
         axes[0].set_title('Flux Loops (F0 - F4)')
@@ -355,6 +358,9 @@ class TT1Machine:
                 if len(probe.data) > 0:
                     axes[1].plot(probe.time, probe.data, label=self.magnetics.b_field_pol_probe[i].identifier)
 
+        if t_left is not None and t_right is not None:
+            axes[1].set_xlim(t_left, t_right)
+
         axes[1].set_ylabel('Magnetic Field [T]')
         axes[1].set_title('Poloidal B-field Probes')
         axes[1].legend(loc='center left', bbox_to_anchor=(1, 0.5), ncol=2)
@@ -364,6 +370,9 @@ class TT1Machine:
         for i, ip_data in enumerate(self.magnetics.ip):
             if len(ip_data.data) > 0:
                 axes[2].plot(ip_data.time, ip_data.data, label=f'IP{i+1}')
+
+        if t_left is not None and t_right is not None:
+            axes[2].set_xlim(t_left, t_right)
 
         axes[2].set_ylabel('Current [A]')
         axes[2].set_title('Plasma Current (IP)')
@@ -382,6 +391,7 @@ class TT1Machine:
         axes[3].grid(True)
 
         plt.tight_layout()
+        plt.suptitle(f'TT-1 Shot {self.shot} Run {self.run} Signals', y=1.02)
         plt.show()
 
 if __name__ == '__main__':
