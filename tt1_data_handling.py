@@ -262,23 +262,36 @@ class TT1Machine:
         for bp in self.magnetics.b_field_pol_probe:
             print(f"B-Probe: {bp.identifier} -> R: {bp.position.r:.4f}, Z: {bp.position.z:.4f}")
 
-    def plot_geometry(self):
-        """Plots the vessel wall, limiters, PF coils, and magnetic sensors."""
+    def plot_geometry(self, ax=None, show_legend=True):
+        """Plots the vessel wall, limiters, PF coils, and magnetic sensors.
+        
+        Args:
+            ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
+            show_legend (bool): Whether to draw the legend.
+            
+        Returns:
+            matplotlib.axes.Axes: The axes object containing the plot.
+        """
+        import matplotlib.pyplot as plt
+        import matplotlib.patches as patches
 
         color_cycle = ['k', 'r', 'b', 'g', 'c', 'm', 'y']  # black, red, blue, green, cyan, magenta, yellow
 
-        fig, ax = plt.subplots(figsize=(6, 8))
+        # 1. Check if an axis was passed in. If not, create one.
+        if ax is None:
+            fig, ax = plt.subplots(figsize=(6, 8))
+            is_standalone = True
+        else:
+            is_standalone = False
 
         # Plot Limiters
         for i, lim in enumerate(self.wall.limiter):
             if len(lim.r) > 0 and len(lim.z) > 0:
-                # We'll label just the first limiter to avoid duplicate legends
                 ax.plot(lim.r, lim.z, 'grey', linewidth=1, label=lim.name if i == 0 else "")
 
         # Plot Vessel
         for i, ves in enumerate(self.wall.vessel):
             if len(ves.r) > 0 and len(ves.z) > 0:
-                # We'll label just the first vessel part
                 ax.plot(ves.r, ves.z, 'k-', linewidth=2, label=ves.name if i == 0 else "")
 
         # Plot B-probes
@@ -301,7 +314,8 @@ class TT1Machine:
         # Plot PF coils
         for i, coil in enumerate(self.pf_active.coil):
             Total_element = len(coil.element)
-            print(f"Coil: {coil.name}, Total Elements: {Total_element}")
+            # Optional: Comment out the print statement if it gets too noisy during overlays
+            # print(f"Coil: {coil.name}, Total Elements: {Total_element}") 
             for j, elem in enumerate(coil.element):          
                 r_center = elem.r
                 z_center = elem.z
@@ -323,16 +337,28 @@ class TT1Machine:
                 )
                 ax.add_patch(rect_patch)            
 
-        ax.set_xlabel('R [m]')
-        ax.set_ylabel('Z [m]')
+        # 2. Set spatial properties that apply whether overlayed or standalone
         ax.set_aspect('equal')
-        ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
-        ax.grid(True)
-        plt.title('Wall and Magnetic Sensors')
-        plt.tight_layout()
-        plt.show()
+        
+        if show_legend:
+            # When overlaying, you might want to adjust the bbox_to_anchor 
+            # so it doesn't overlap with other legends.
+            ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
 
-    def plot_signals(self, t_left: float = None, t_right: float = None):
+        # 3. Only add standard titles/labels and call plt.show() if it is not an overlay
+        if is_standalone:
+            ax.set_xlabel('R [m]')
+            ax.set_ylabel('Z [m]')
+            ax.grid(True)
+            plt.title('Wall and Magnetic Sensors')
+            plt.tight_layout()
+            plt.show()
+
+        # 4. Return the axes so the calling script can continue to modify it
+        return ax
+
+
+    def plot_signals(self, t_left_ms: float = None, t_right_ms: float = None):
         """Plots signals from flux loops, B-probes, plasma current, and PF coils."""
         fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True)
 
@@ -341,14 +367,14 @@ class TT1Machine:
             if i < len(self.magnetics.flux_loop):
                 flux_loop = self.magnetics.flux_loop[i].measure
                 if len(flux_loop.data) > 0:
-                    axes[0].plot(flux_loop.time, flux_loop.data, label=f'{self.magnetics.flux_loop[i].identifier} (Loop {i})')
+                    axes[0].plot(flux_loop.time*1000.0, flux_loop.data, label=f'{self.magnetics.flux_loop[i].identifier} (Loop {i})')
 
-        if t_left is not None and t_right is not None:
-            axes[0].set_xlim(t_left, t_right)
+        if t_left_ms is not None and t_right_ms is not None:
+            axes[0].set_xlim(t_left_ms, t_right_ms)
 
         axes[0].set_ylabel('Flux [Wb]')
         axes[0].set_title('Flux Loops (F0 - F4)')
-        axes[0].legend(loc='center left', bbox_to_anchor=(1, 0.5))
+        axes[0].legend(loc='upper left', bbox_to_anchor=(1, 1), frameon=False)
         axes[0].grid(True)
 
         # 2. Plot B-field Poloidal Probes (GBP1T to GBP12T)
@@ -356,38 +382,38 @@ class TT1Machine:
             if i < len(self.magnetics.b_field_pol_probe):
                 probe = self.magnetics.b_field_pol_probe[i].measure
                 if len(probe.data) > 0:
-                    axes[1].plot(probe.time, probe.data, label=self.magnetics.b_field_pol_probe[i].identifier)
+                    axes[1].plot(probe.time*1000.0, probe.data, label=self.magnetics.b_field_pol_probe[i].identifier)
 
-        if t_left is not None and t_right is not None:
-            axes[1].set_xlim(t_left, t_right)
+        if t_left_ms is not None and t_right_ms is not None:
+            axes[1].set_xlim(t_left_ms, t_right_ms)
 
         axes[1].set_ylabel('Magnetic Field [T]')
         axes[1].set_title('Poloidal B-field Probes')
-        axes[1].legend(loc='center left', bbox_to_anchor=(1, 0.5), ncol=2)
+        axes[1].legend(loc='upper left', bbox_to_anchor=(1, 1), frameon=False)
         axes[1].grid(True)
 
         # 3. Plot Plasma Current (IP1 and IP2)
         for i, ip_data in enumerate(self.magnetics.ip):
             if len(ip_data.data) > 0:
-                axes[2].plot(ip_data.time, ip_data.data, label=f'IP{i+1}')
+                axes[2].plot(ip_data.time*1000.0, ip_data.data, label=f'IP{i+1}')
 
-        if t_left is not None and t_right is not None:
-            axes[2].set_xlim(t_left, t_right)
+        if t_left_ms is not None and t_right_ms is not None:
+            axes[2].set_xlim(t_left_ms, t_right_ms)
 
         axes[2].set_ylabel('Current [A]')
         axes[2].set_title('Plasma Current (IP)')
-        axes[2].legend(loc='center left', bbox_to_anchor=(1, 0.5))
+        axes[2].legend(loc='upper left', bbox_to_anchor=(1, 1), frameon=False)
         axes[2].grid(True)
 
         # 4. Plot PF Coils Current
         for coil in self.pf_active.coil:
             if len(coil.current.data) > 0:
-                axes[3].plot(coil.current.time, coil.current.data, label=f'{coil.name}')
+                axes[3].plot(coil.current.time*1000.0, coil.current.data, label=f'{coil.name}')
 
-        axes[3].set_xlabel('Time [s]')
+        axes[3].set_xlabel('Time [ms]')
         axes[3].set_ylabel('Current [A]')
         axes[3].set_title('PF Coils Current')
-        axes[3].legend(loc='center left', bbox_to_anchor=(1, 0.5), ncol=2)
+        axes[3].legend(loc='upper left', bbox_to_anchor=(1, 1), frameon=False)
         axes[3].grid(True)
 
         plt.tight_layout()
