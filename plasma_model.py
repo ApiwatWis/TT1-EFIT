@@ -1,3 +1,4 @@
+import os
 import numpy as np
 
 class PlasmaModel:
@@ -112,3 +113,81 @@ class PlasmaModel:
                     psi_plasma[i_d, j_d] += g_psi * I_source
                     
         return psi_plasma
+    
+    def precompute_plasma_response(self, grid, gm):
+        """
+        Precomputes the Green's function between every pixel and every other pixel.
+        This takes a few seconds but only needs to be run ONCE per grid geometry.
+
+        The output is not soved to disk here, but returned as a 4D numpy array for use in the fast flux calculation.
+        
+        Returns:
+            G_matrix: 4D numpy array of shape (nr, nz, nr, nz).
+        """
+        print("Precomputing 4D Plasma Response Matrix... (This takes about 10-30 seconds)")
+        
+        # Initialize a 4D array: [Source_R, Source_Z, Dest_R, Dest_Z]
+        G_matrix = np.zeros((grid.nr, grid.nz, grid.nr, grid.nz))
+        
+        for i_s in range(grid.nr):
+            for j_s in range(grid.nz):
+                R_s = grid.r_1d[i_s]
+                z_s = grid.z_1d[j_s]
+                
+                for i_d in range(grid.nr):
+                    for j_d in range(grid.nz):
+                        R_d = grid.r_1d[i_d]
+                        z_d = grid.z_1d[j_d]
+                        
+                        G_matrix[i_s, j_s, i_d, j_d] = gm.psi_green(R_s, z_s, R_d, z_d)
+                        
+        print("Response Matrix Precomputation Complete!")
+        return G_matrix
+    
+    def get_plasma_response(self, grid, gm, filename="tt1_plasma_response_65x65.npy"):
+        """
+        Loads the precomputed Green's matrix from disk, or calculates and saves it
+        if the file does not exist yet.
+        """
+        if os.path.exists(filename):
+            print(f"Loading precomputed Response Matrix from {filename}... ", end="")
+            G_matrix = np.load(filename)
+            print("Done!")
+            
+            # Optional Safety Check: Ensure the loaded matrix matches current grid
+            expected_shape = (grid.nr, grid.nz, grid.nr, grid.nz)
+            if G_matrix.shape != expected_shape:
+                raise ValueError(f"Loaded matrix shape {G_matrix.shape} does not match grid {expected_shape}. Delete the file and re-run.")
+                
+            return G_matrix
+            
+        else:
+            print(f"File {filename} not found. Calculating from scratch...")
+            # Run your existing nested loop to calculate G_matrix
+            G_matrix = np.zeros((grid.nr, grid.nz, grid.nr, grid.nz))
+            for i_s in range(grid.nr):
+                for j_s in range(grid.nz):
+                    R_s = grid.r_1d[i_s]
+                    z_s = grid.z_1d[j_s]
+                    for i_d in range(grid.nr):
+                        for j_d in range(grid.nz):
+                            R_d = grid.r_1d[i_d]
+                            z_d = grid.z_1d[j_d]
+                            G_matrix[i_s, j_s, i_d, j_d] = gm.psi_green(R_s, z_s, R_d, z_d)
+            
+            print(f"Saving matrix to {filename}...")
+            np.save(filename, G_matrix)
+            return G_matrix  
+        
+    def calc_plasma_flux_fast(self, grid, J_phi: np.ndarray, G_matrix: np.ndarray) -> np.ndarray:
+        """
+        Calculates the plasma flux instantly using matrix multiplication.
+        """
+        # Current (Amperes) in each pixel = J_phi * area
+        I_grid = J_phi * (grid.dr * grid.dz)
+        
+        # Matrix multiplication over the source axes (0 and 1)
+        # This collapses the 4D matrix against the 2D current grid, leaving a 2D flux grid
+        psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0, 1], [0, 1]))
+        
+        return psi_plasma        
