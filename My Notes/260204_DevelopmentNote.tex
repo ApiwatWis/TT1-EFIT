@@ -1,0 +1,159 @@
+\documentclass[11pt]{article}
+
+% Packages for math, layout, and links
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{geometry}
+\geometry{a4paper, margin=1in}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{graphicx}
+
+\title{Technical Report: Equilibrium Reconstruction for TT-1 Plasma}
+\author{Development Roadmap for T-TEAM-Python}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+The reconstruction of plasma equilibrium is a fundamental task in magnetic confinement fusion research. For the \textbf{Thailand Tokamak-1 (TT-1)}, developing a code similar to \textbf{EFIT} (Equilibrium Fitting) involves solving the \textbf{Grad-Shafranov Equation (GSE)} constrained by experimental magnetic measurements. This report outlines the mathematical framework and implementation strategy for such a reconstruction tool.
+
+\section{Theoretical Framework}
+The plasma equilibrium in an axisymmetric system is described by the force balance equation $\mathbf{J} \times \mathbf{B} = \nabla P$. This leads to the \textbf{Grad-Shafranov Equation}, which governs the poloidal magnetic flux function $\psi(R, z)$:
+
+\begin{equation}
+\Delta^* \psi = -\mu_0 R^2 \frac{dP}{d\psi} - F \frac{dF}{d\psi}
+\end{equation}
+
+where:
+\begin{itemize}
+    \item $\psi$ is the poloidal magnetic flux.
+    \item $P(\psi)$ is the plasma pressure.
+    \item $F(\psi) = R B_{\phi}$ is the toroidal field function.
+    \item The elliptic operator $\Delta^*$ is defined in cylindrical coordinates as:
+\end{itemize}
+
+\begin{equation}
+\Delta^* \psi = R \frac{\partial}{\partial R} \left( \frac{1}{R} \frac{\partial \psi}{\partial R} \right) + \frac{\partial^2 \psi}{\partial z^2}
+\end{equation}
+
+The right-hand side of the GSE represents the toroidal current density $J_{\phi}$, which is typically parameterized using normalized flux $\hat{\psi}$:
+\begin{equation}
+J_{\phi}(R, \psi) = R P'(\psi) + \frac{1}{\mu_0 R} FF'(\psi)
+\end{equation}
+
+\section{Reconstruction Methodology}
+The reconstruction is a ``free-boundary'' problem where the plasma shape and current profile are determined by minimizing the difference between diagnostic measurements and calculated values.
+
+\subsection{The Objective Function}
+We minimize the $\chi^2$ cost function to find the optimal profile parameters:
+\begin{equation}
+\chi^2 = \sum_{i=1}^{N_m} \frac{(M_i - C_i(\alpha, \beta))^2}{\sigma_i^2}
+\end{equation}
+where $M_i$ are experimental measurements (from Mirnov coils and flux loops), $C_i$ are calculated signals based on profile parameters $\alpha$ and $\beta$, and $\sigma_i$ represents measurement uncertainties.
+
+\subsection{Iterative Solver (Picard Iteration)}
+Because the source term $J_{\phi}$ depends on the unknown flux $\psi$, the system is non-linear and solved iteratively:
+\begin{enumerate}
+    \item \textbf{Initialize:} Assume an initial current distribution $J_{\phi}^{(0)}$.
+    \item \textbf{Solve:} Calculate $\psi^{(n+1)}$ using the GSE solver on a fixed $(R, z)$ grid.
+    \item \textbf{Update:} Adjust $P'(\psi)$ and $FF'(\psi)$ profiles to minimize $\chi^2$ via SVD or Levenberg-Marquardt.
+    \item \textbf{Repeat:} Iterate until $||\psi^{(n+1)} - \psi^{(n)}|| < \epsilon$.
+\end{enumerate}
+
+\section{Implementation for TT-1}
+To implement this within the \textbf{T-TEAM-Python} library, the following components are required:
+
+\begin{table}[h]
+\centering
+\caption{Required Software Components}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Component} & \textbf{Description} \\ \midrule
+Grid Definition & A rectangular $(R, z)$ mesh covering the TT-1 vacuum vessel. \\
+Green's Table & Pre-computed response matrices for PF coils and plasma grid points. \\
+Profile Basis & Polynomials or splines to represent $P'(\psi)$ and $FF'(\psi)$. \\
+Linear Inversion & Singular Value Decomposition (SVD) for robust parameter estimation. \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Numerical Considerations}
+Given the potentially sparse diagnostic set on TT-1, \textbf{Tikhonov regularization} should be employed to ensure smooth, physically valid profiles. Furthermore, utilizing \texttt{NumPy} for vectorization and \texttt{Numba} for JIT-compiled grid operations is recommended to achieve high performance in Python.
+
+\section{Software Architecture and Code Structure}
+
+The equilibrium reconstruction tool is developed as a modular Python package within the \textbf{T-TEAM-Python} library. To ensure maintainability and compatibility with modern fusion modeling frameworks, the architecture strictly separates the static machine description, the dynamic discharge data, and the core physics computational kernel.
+
+\subsection{Directory Layout}
+The project follows a standard Python package hierarchy, isolating configuration, core physics, data input/output (I/O), and the optimization loop:
+
+\begin{verbatim}
+tt1_efit/
+|-- config/                 # YAML files for (R, Z) coordinates and settings
+|-- core/
+|   |-- geometry.py         # IMAS-compliant Machine and IDS classes
+|   |-- greens_func.py      # Green's function matrix generator
+|   +-- gs_solver.py        # Grad-Shafranov PDE solver
+|-- data_io/
+|   |-- loader.py           # Interfaces for fetching TT-1 diagnostic data
+|   +-- writer.py           # Exports results to standard GEQDSK format
+|-- reconstruction/
+|   +-- optimizer.py        # The Picard iteration and minimization routines
++-- main_reconstruct.py     # High-level execution script
+\end{verbatim}
+
+\subsection{Object-Oriented Design and IMAS Integration}
+To standardize data handling, the device representation is modeled after the \textbf{Integrated Modeling and Analysis Suite (IMAS)} Data Dictionary version 4. The system is composed of the following primary classes:
+
+\begin{itemize}
+    \item \texttt{TT1Machine}: The central data container representing the tokamak state. It encapsulates localized Interface Data Structures (IDS) to separate geometric definitions from time-series data:
+    \begin{itemize}
+        \item \texttt{pf\_active}: Stores the geometric layout and dynamic currents of the Poloidal Field coils.
+        \item \texttt{magnetics}: Stores the locations, orientations, and time-series signals of the flux loops and Mirnov coils ($B$-probes).
+        \item \texttt{wall}: Defines the 2D outline of the vacuum vessel limiter surface.
+    \end{itemize}
+    \item \texttt{GreenMatrix}: Handles the heavy geometric physics. It ingests the \texttt{TT1Machine} geometry and the computational grid to pre-compute the mutual inductance matrices using complete elliptic integrals.
+    \item \texttt{GradShafranovSolver}: The purely mathematical kernel responsible for inverting the elliptic operator $\Delta^* \psi$ on the 2D grid, utilizing \texttt{Numba} for Just-In-Time (JIT) compilation to achieve high performance.
+    \item \texttt{Reconstructor}: The orchestrator class. It links the theoretical magnetic responses with the experimental data, managing the Levenberg-Marquardt optimization or Singular Value Decomposition (SVD) to update the $P'$ and $FF'$ profile coefficients.
+\end{itemize}
+
+\subsection{Execution Workflow}
+A standard equilibrium reconstruction for a specific time slice follows a linear data flow:
+\begin{enumerate}
+    \item \textbf{Initialization:} The \texttt{TT1Machine} object is instantiated, loading static coordinates from configuration files.
+    \item \textbf{Data Ingestion:} The \texttt{loader} fetches the dynamic discharge data for a given shot and populates the time-series arrays within the \texttt{pf\_active} and \texttt{magnetics} structures.
+    \item \textbf{Snapshot Extraction:} A specific timestamp is selected, and the raw signals are interpolated to provide scalar boundary conditions and measurement constraints.
+    \item \textbf{Iterative Solution:} The \texttt{Reconstructor} enters the Picard iteration, alternating between solving the Grad-Shafranov equation and optimizing the source profile coefficients until the $\chi^2$ error between simulated and measured magnetic signals converges.
+    \item \textbf{Output Generation:} The finalized magnetic flux map $\psi(R, z)$, along with the current and pressure profiles, are exported as a standard \texttt{.eqdsk} file for subsequent stability and transport analysis.
+\end{enumerate}
+
+\subsection{Development Phases}
+
+Developing an equilibrium reconstruction code is a complex task. It is highly recommended not to build the entire system at once, but rather to follow an incremental development path:
+
+\begin{description}
+    \item[Phase 1 (The Vacuum):] Build the \texttt{GreenMatrix} and \texttt{Loader}. Validate by reconstructing a ``vacuum shot'' (i.e., reconstruct the known PF coil currents from the magnetic probes). This is a critical prerequisite; if the coil currents cannot be accurately reconstructed, the plasma reconstruction will not succeed.
+    
+    \item[Phase 2 (The Fixed Boundary):] Assume a known plasma boundary (using a synthetic or estimated shape). Focus solely on solving the Grad-Shafranov equation inside this predefined region.
+    
+    \item[Phase 3 (The Full Loop):] Combine the vacuum response matrices and the Grad-Shafranov solver to execute the complete free-boundary reconstruction.
+\end{description}
+
+\section{Green's Function Matrix and Validation}
+
+The response matrix $G_{i,j}$ relates the current at source $j$ to the measurement at diagnostic $i$. For a toroidal filament, the flux $\psi$ is calculated using the elliptic integral formulation:
+\begin{equation}
+\psi(R_d, z_d) = \frac{\mu_0 I}{\pi k} \sqrt{R_s R_d} \left[ (1 - \frac{k^2}{2}) K(k) - E(k) \right]
+\end{equation}
+
+Validation of the TT-1 reconstruction code is performed via:
+\begin{enumerate}
+    \item \textbf{Vacuum Shots:} Matching PF coil-only shots to ensure $G$-matrix accuracy.
+    \item \textbf{Solovév Benchmarking:} Comparing numerical results against analytic solutions of the GSE.
+    \item \textbf{Reciprocity Check:} Ensuring $M_{12} = M_{21}$ for any two filamentary loops in the system.
+\end{enumerate}
+
+\end{document}
