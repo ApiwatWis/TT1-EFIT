@@ -216,31 +216,38 @@ class TT1Machine:
         Interpolates the data at a specific time point.
         
         :param time_point: The time in seconds to interpolate the data at.
-        :return: A dictionary with interpolated values for PF currents, flux loops, and B-probes.
+        :return: A dictionary with interpolated values for PF currents, flux loops, B-probes, and plasma current.
         """
         snapshot = {
             'pf_currents': [],
             'flux_loops': [],
-            'b_field_pol_probes': []
+            'b_field_pol_probes': [],
+            'Ip': []  # plasma current
         }
 
         # Interpolate PF coil currents
         for coil in self.pf_active.coil:
             if coil.current.time.size > 0:
                 f = interp1d(coil.current.time, coil.current.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['pf_currents'].append(f(time_point))
+                snapshot['pf_currents'].append(float(f(time_point)))
 
         # Interpolate flux loop data
         for fl in self.magnetics.flux_loop:
             if fl.measure.time.size > 0:
                 f = interp1d(fl.measure.time, fl.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['flux_loops'].append(f(time_point))
+                snapshot['flux_loops'].append(float(f(time_point)))
 
         # Interpolate B-probe data
         for bp in self.magnetics.b_field_pol_probe:
             if bp.measure.time.size > 0:
                 f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['b_field_pol_probes'].append(f(time_point))
+                snapshot['b_field_pol_probes'].append(float(f(time_point)))
+
+        # Interpolate Plasma Current (Ip)
+        for ip_data in self.magnetics.ip:
+            if ip_data.time.size > 0:
+                f = interp1d(ip_data.time, ip_data.data, bounds_error=False, fill_value="extrapolate")
+                snapshot['Ip'].append(float(f(time_point)))
 
         return snapshot
 

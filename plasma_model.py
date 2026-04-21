@@ -190,4 +190,78 @@ class PlasmaModel:
         # This collapses the 4D matrix against the 2D current grid, leaving a 2D flux grid
         psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0, 1], [0, 1]))
         
-        return psi_plasma        
+        return psi_plasma   
+    
+
+def optimize_plasma_parameters(psi_n, R_grid, grid, gm, 
+                               exp_flux, exp_bprobe, exp_Ip, 
+                               vac_flux, vac_bprobe, 
+                               flux_pos, bprobe_pos):
+    
+    mu0 = 4 * np.pi * 1e-7
+    area = grid.dr * grid.dz
+    inside = (psi_n >= 0.0) & (psi_n <= 1.0)
+    
+    J1 = np.zeros_like(psi_n)
+    J2 = np.zeros_like(psi_n)
+    
+    R_in = R_grid[inside]
+    psi_n_in = psi_n[inside]
+    
+    J1[inside] = R_in * (1.0 - psi_n_in)                  
+    J2[inside] = (1.0 / (mu0 * R_in)) * (1.0 - psi_n_in)  
+    
+    active_indices = np.argwhere(inside)
+    
+    N_flux = len(exp_flux)
+    N_probes = len(exp_bprobe)
+    
+    # ---> FIX: Add +1 to the matrix size for the Ip constraint <---
+    N_total = N_flux + N_probes + 1 
+    
+    A = np.zeros((N_total, 2))
+    b = np.zeros(N_total)
+    
+    for idx in active_indices:
+        i_s, j_s = idx
+        R_s = grid.r_1d[i_s]
+        z_s = grid.z_1d[j_s]
+        
+        I1 = J1[i_s, j_s] * area
+        I2 = J2[i_s, j_s] * area
+        
+        for k in range(N_flux):
+            R_d, z_d = flux_pos[k] 
+            g_psi = gm.psi_green(R_s, z_s, R_d, z_d)
+            A[k, 0] += g_psi * I1
+            A[k, 1] += g_psi * I2
+            
+        for k in range(N_probes):
+            R_d, z_d, theta = bprobe_pos[k] 
+            g_br, g_bz = gm.b_field_green(R_s, z_s, R_d, z_d)
+            g_b_proj = (g_br * np.cos(theta)) + (g_bz * np.sin(theta))
+            A[N_flux + k, 0] += g_b_proj * I1
+            A[N_flux + k, 1] += g_b_proj * I2
+
+    for k in range(N_flux):
+        b[k] = exp_flux[k] - vac_flux[k]
+        
+    for k in range(N_probes):
+        b[N_flux + k] = exp_bprobe[k] - vac_bprobe[k]
+
+    # ---> FIX: Apply the Total Current Constraint <---
+    # We multiply by 1e-6 so the massive Ip value (~50,000) 
+    # doesn't completely drown out the tiny sensor values (~0.01)
+    weight_ip = 1e-6
+    A[-1, 0] = np.sum(J1) * area * weight_ip
+    A[-1, 1] = np.sum(J2) * area * weight_ip
+    b[-1] = exp_Ip * weight_ip
+
+    x, residuals, _, _ = np.linalg.lstsq(A, b, rcond=None)
+    
+    optimal_alpha = x[0]
+    optimal_beta = x[1]
+    
+    J_phi_optimal = (optimal_alpha * J1) + (optimal_beta * J2)
+    
+    return J_phi_optimal, optimal_alpha, optimal_beta
