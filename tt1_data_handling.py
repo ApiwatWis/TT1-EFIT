@@ -211,11 +211,12 @@ class TT1Machine:
         except Exception as e:
             print(f"An error occurred while loading discharge data: {e}")
 
-    def get_snapshot(self, time_point: float) -> dict:
+    def get_snapshot(self, time_point: float, FlipIVF=False) -> dict:
         """
         Interpolates the data at a specific time point.
         
         :param time_point: The time in seconds to interpolate the data at.
+        :param FlipIVF: Whether to flip the IVF data.
         :return: A dictionary with interpolated values for PF currents, flux loops, B-probes, and plasma current.
         """
         snapshot = {
@@ -229,7 +230,11 @@ class TT1Machine:
         for coil in self.pf_active.coil:
             if coil.current.time.size > 0:
                 f = interp1d(coil.current.time, coil.current.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['pf_currents'].append(float(f(time_point)))
+                if FlipIVF and 'vf' in coil.name.lower():   # Flip the sign of I_VF
+                    snapshot['pf_currents'].append(-float(f(time_point)))
+                else:
+                    snapshot['pf_currents'].append(float(f(time_point)))
+
 
         # Interpolate flux loop data
         for fl in self.magnetics.flux_loop:

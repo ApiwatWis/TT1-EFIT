@@ -3,3 +3,8 @@ TT1-EFIT.code-workspace
 __pycache__/
 config/
 venv/
+*.aux
+*.log
+*.out
+*.synctex.gz
+
