@@ -215,16 +215,25 @@ class TT1Machine:
         """
         Interpolates the data at a specific time point.
         
-        :param time_point: The time in seconds to interpolate the data at.
+        :param time_point: The time in seconds to interpolate the data at. [s]
         :param FlipIVF: Whether to flip the IVF data.
         :return: A dictionary with interpolated values for PF currents, flux loops, B-probes, and plasma current.
         """
+
         snapshot = {
+            'time': time_point,
+            'time_ms': time_point * 1000.0,  # Convert to milliseconds
+            'FlipIVF': FlipIVF,
             'pf_currents': [],
             'flux_loops': [],
             'b_field_pol_probes': [],
-            'Ip': []  # plasma current
+            'Ip': []  # plasma current            
         }
+
+        # Check if time_point is valid
+        if time_point > 0.5:
+            print(f"time_point = {time_point} must be in unit of seconds.")
+            return snapshot
 
         # Interpolate PF coil currents
         for coil in self.pf_active.coil:

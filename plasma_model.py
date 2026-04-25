@@ -1,5 +1,8 @@
 import os
 import numpy as np
+import scipy.interpolate as interp
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
 
 class PlasmaModel:
     """
@@ -191,6 +194,188 @@ class PlasmaModel:
         psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0, 1], [0, 1]))
         
         return psi_plasma   
+    
+    def get_macroscopic_parameters(self, grid, psi_total):
+        """
+        Computes the macroscopic plasma parameters from the solved Grad-Shafranov equilibrium.
+        """
+
+        # 1. Magnetic Axis (Assuming positive Ip Hill topology)
+        axis_idx_R, axis_idx_Z = np.unravel_index(np.argmax(psi_total), psi_total.shape)
+        R_axis = grid.r_1d[axis_idx_R]
+        Z_axis = grid.z_1d[axis_idx_Z]
+        
+        return {
+            'R_axis': R_axis,
+            'Z_axis': Z_axis
+        }
+   
+    def compute_macroscopic_parameters(self, grid, psi_total, exp_Ip, B_T0):
+        """
+        # TODO: Remove this function in the future.
+
+        Computes the macroscopic plasma parameters from the solved Grad-Shafranov equilibrium.
+        
+        :param grid: EquilibriumGrid object containing R, Z coordinates
+        :param psi_total: 2D array of the converged total poloidal flux (Webers)
+        :param exp_Ip: Total measured plasma current (Amperes)
+        :param B_T0: Toroidal magnetic field at the geometric center (Tesla)
+        :return: A dictionary containing R_axis, Z_axis, V_p, l_i, q_profile, psi_n_profile, and B_p
+        """
+        import numpy as np
+        import scipy.interpolate as interp
+        import matplotlib.pyplot as plt
+        
+        mu0 = 4 * np.pi * 1e-7
+        
+        # 1. Magnetic Axis (Assuming positive Ip Hill topology)
+        axis_idx_R, axis_idx_Z = np.unravel_index(np.argmax(psi_total), psi_total.shape)
+        R_axis = grid.r_1d[axis_idx_R]
+        Z_axis = grid.z_1d[axis_idx_Z]
+        psi_axis = psi_total[axis_idx_R, axis_idx_Z]
+        
+        # 2. Dynamic Boundary (psi_edge)
+        idx_r_in = np.argmin(np.abs(grid.r_1d - 0.25))
+        idx_r_out = np.argmin(np.abs(grid.r_1d - 0.45))
+        idx_z_mid = np.argmin(np.abs(grid.z_1d - 0.0))
+
+        psi_inner_wall = psi_total[idx_r_in, idx_z_mid]
+        psi_outer_wall = psi_total[idx_r_out, idx_z_mid]
+        psi_edge = max(psi_inner_wall, psi_outer_wall)
+        
+        # Calculate Normalized flux grid
+        psi_n = self.calc_normalized_flux(psi_total, psi_axis, psi_edge)
+        
+        # 3. Poloidal Magnetic Field Grid
+        dpsi_dR, dpsi_dZ = np.gradient(psi_total, grid.r_1d, grid.z_1d, edge_order=2)
+        B_R = -(1.0 / grid.R) * dpsi_dZ
+        B_Z =  (1.0 / grid.R) * dpsi_dR
+        B_p = np.sqrt(B_R**2 + B_Z**2)
+        
+        # 4. Volume and Internal Inductance (l_i)
+        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
+        dV = 2 * np.pi * grid.R * grid.dr * grid.dz
+        
+        V_p = np.sum(dV[inside_plasma])
+        int_Bp2_dV = np.sum((B_p[inside_plasma]**2) * dV[inside_plasma])
+        l_i = int_Bp2_dV / (mu0**2 * exp_Ip**2 * R_axis)
+        
+        # 5. Safety Factor (q) Profile Line Integrals
+        num_surfaces = 20
+        min_psi = min(psi_axis, psi_edge)
+        max_psi = max(psi_axis, psi_edge)
+        psi_levels = np.linspace(min_psi, max_psi, num_surfaces + 2)[1:-1]
+        
+        q_profile = []
+        psi_n_profile = []
+        
+        Bp_interp = interp.RegularGridInterpolator((grid.r_1d, grid.z_1d), B_p)
+        
+        # Use matplotlib invisibly to extract the exact path coordinates of the flux surfaces
+        fig, ax = plt.subplots()
+        cs = ax.contour(grid.R, grid.Z, psi_total, levels=psi_levels)
+        plt.close(fig) # Prevent a blank figure from popping up
+        
+        # ---> MATPLOTLIB 3.8+ FIX <---
+        for i, path in enumerate(cs.get_paths()):
+            # A single path might have multiple disconnected segments. 
+            # to_polygons() breaks them into individual continuous shapes.
+            polygons = path.to_polygons()
+            
+            if len(polygons) == 0:
+                continue
+            
+            # Select the main closed loop (the segment with the most vertices)
+            main_polygon = max(polygons, key=len)
+            
+            # Check if it is a closed contour (start and end points match)
+            if np.linalg.norm(main_polygon[0] - main_polygon[-1]) > 1e-3:
+                continue
+                
+            R_contour = main_polygon[:, 0]
+            Z_contour = main_polygon[:, 1]
+            
+            dR_c = np.diff(R_contour)
+            dZ_c = np.diff(Z_contour)
+            dl = np.sqrt(dR_c**2 + dZ_c**2)
+            
+            R_mid = R_contour[:-1] + dR_c/2.0
+            Z_mid = Z_contour[:-1] + dZ_c/2.0
+            
+            Bp_mid = Bp_interp((R_mid, Z_mid))
+            Bp_mid = np.clip(Bp_mid, 1e-6, None) # Avoid divide by zero
+            
+            integral_sum = np.sum(dl / ((R_mid**2) * Bp_mid))
+            q_val = (R_axis * B_T0 / (2 * np.pi)) * integral_sum
+            psi_n_val = (psi_levels[i] - psi_axis) / (psi_edge - psi_axis)
+            
+            q_profile = np.array(q_profile)
+            psi_n_profile = np.array(psi_n_profile)
+
+            # Sort the arrays from Core (0.0) to Edge (1.0) 
+            sort_idx = np.argsort(psi_n_profile)
+            q_profile = q_profile[sort_idx]
+            psi_n_profile = psi_n_profile[sort_idx]
+            
+        return {
+            'R_axis': R_axis,
+            'Z_axis': Z_axis,
+            'V_p': V_p,
+            'l_i': l_i,
+            'q_profile': np.array(q_profile),
+            'psi_n_profile': np.array(psi_n_profile),
+            'B_p': B_p
+        }
+    
+    def plot_flux_map(self, grid, psi_total, psi_edge, machine=None, added_text=None, show_grid: bool = True, show_legend: bool = True):
+        """
+        Plots the 2D poloidal flux map with the plasma LCFS and optional machine hardware.
+        
+        :param grid: EquilibriumGrid object
+        :param psi_total: 2D array of total poloidal flux
+        :param psi_edge: The flux value at the separatrix or limiter boundary
+        :param machine: TT1Machine object containing hardware geometry (optional)
+        :param iteration: Current iteration number for the title (optional)
+        :param show_wall: Boolean to toggle the vacuum vessel wall display
+        :param show_limiter: Boolean to toggle the physical limiter display
+        :param show_coils: Boolean to toggle the Poloidal Field (PF) coils display
+        """
+        import matplotlib.pyplot as plt
+        import matplotlib.patches as patches
+        import numpy as np
+
+        fig, ax = plt.subplots(figsize=(6, 8))
+
+        # --- 1. Plot the Magnetic Flux Background ---
+        contour = ax.contourf(grid.R, grid.Z, psi_total, levels=50, cmap='plasma')
+        plt.colorbar(contour, ax=ax, label=r'Total Poloidal Flux $\psi$ (Webers)')
+
+        # Highlight the Last Closed Flux Surface (LCFS)
+        ax.contour(grid.R, grid.Z, psi_total, levels=[psi_edge], 
+                   colors='white', linewidths=3, linestyles='--')
+
+        # Mark the magnetic axis (Assuming positive Ip / Hill topology)
+        axis_idx = np.unravel_index(np.argmax(psi_total, axis=None), psi_total.shape)
+        r_axis, z_axis = grid.r_1d[axis_idx[0]], grid.z_1d[axis_idx[1]]
+        ax.plot(r_axis, z_axis, 'w+', markersize=15, markeredgewidth=3, label='Magnetic Axis')
+
+        # --- 2. Plot Machine Hardware (if provided) ---
+        if machine is not None:
+            machine.plot_geometry(ax=ax, show_legend=False)
+
+        ax.set_xlabel('R (m)')
+        ax.set_ylabel('Z (m)')
+        if added_text:
+            ax.set_title(f'Shot: {machine.shot}, Run: {machine.run} \n{added_text}')
+        else:
+            ax.set_title(f'Shot: {machine.shot}, Run: {machine.run} ')
+
+        ax.grid(show_grid)
+        ax.set_aspect('equal', adjustable='box')
+        if show_legend:
+            plt.legend(loc='upper left', bbox_to_anchor=(1.5, 1), frameon=False)
+        plt.show()
+
     
 
 def optimize_plasma_parameters(psi_n, R_grid, grid, gm, 
