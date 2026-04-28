@@ -1,4 +1,5 @@
 import os
+from tqdm import tqdm
 import numpy as np
 import scipy.interpolate as interp
 import matplotlib.pyplot as plt
@@ -168,7 +169,7 @@ class PlasmaModel:
             print(f"File {filename} not found. Calculating from scratch...")
             # Run your existing nested loop to calculate G_matrix
             G_matrix = np.zeros((grid.nr, grid.nz, grid.nr, grid.nz))
-            for i_s in range(grid.nr):
+            for i_s in tqdm(range(grid.nr), desc = "Calculating G_matrix: "):
                 for j_s in range(grid.nz):
                     R_s = grid.r_1d[i_s]
                     z_s = grid.z_1d[j_s]
