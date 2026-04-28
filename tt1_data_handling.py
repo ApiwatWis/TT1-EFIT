@@ -11,6 +11,7 @@ from scipy.interpolate import interp1d
 import imas
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
+import os
 
 # -------------------------------------------------------------------------------------------------
 # --- Data Structures for TT-1 Data Handling ---
@@ -95,12 +96,13 @@ class TT1Machine:
     """
     A class to handle TT-1 data, including loading from IMAS and providing snapshots.
     """
-    def __init__(self, shot: int, run: int = 1001):
+    def __init__(self, shot: int, run: int = 1001, path_exp_data = os.path.join(os.getcwd(), "exp_data")):
         """
         Initializes the TT1Machine with empty data structures and database info.
         
         :param shot: The shot number.
         :param run: The run number, defaults to 1001.
+        :param path_exp_data: The path to "exp_data" directory
         """
         self.shot = shot
         self.run = run
@@ -109,14 +111,14 @@ class TT1Machine:
         self.wall = WallIDS()
         self.user = 'apiwat'
         self.machine = 'tt1'
+        self.path = os.path.join(path_exp_data, str(self.shot), str(self.run))
 
     def load_discharge(self):
         """
         Loads discharge data from the IMAS database.
         """
         try:
-            path = f"/Users/{self.user}/Public/imasdb/{self.machine.upper()}/4/{self.shot}/{self.run}"
-            db_entry = imas.DBEntry(f"imas:hdf5?path={path}", "r")
+            db_entry = imas.DBEntry(f"imas:hdf5?path={self.path}", "r")
 
             # Fetch PF active coils data
             pf_active_ids = db_entry.get('pf_active')
