@@ -424,7 +424,7 @@ def optimize_plasma_parameters(psi_n, R_grid, grid, gm,
         for k in range(N_probes):
             R_d, z_d, theta = bprobe_pos[k] 
             g_br, g_bz = gm.b_field_green(R_s, z_s, R_d, z_d)
-            g_b_proj = (g_br * np.cos(theta)) + (g_bz * np.sin(theta))
+            g_b_proj = (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
             A[N_flux + k, 0] += g_b_proj * I1
             A[N_flux + k, 1] += g_b_proj * I2
 
@@ -437,7 +437,7 @@ def optimize_plasma_parameters(psi_n, R_grid, grid, gm,
     # ---> FIX: Apply the Total Current Constraint <---
     # We multiply by 1e-6 so the massive Ip value (~50,000) 
     # doesn't completely drown out the tiny sensor values (~0.01)
-    weight_ip = 1e-6
+    weight_ip = 1.0
     A[-1, 0] = np.sum(J1) * area * weight_ip
     A[-1, 1] = np.sum(J2) * area * weight_ip
     b[-1] = exp_Ip * weight_ip
