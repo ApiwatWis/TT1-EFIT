@@ -202,7 +202,11 @@ class PlasmaModel:
         """
 
         # 1. Magnetic Axis (Assuming positive Ip Hill topology)
+
+        # Find index of maximum flux
         axis_idx_R, axis_idx_Z = np.unravel_index(np.argmax(psi_total), psi_total.shape)
+
+        # Convert to poloidal plane
         R_axis = grid.r_1d[axis_idx_R]
         Z_axis = grid.z_1d[axis_idx_Z]
         
@@ -382,10 +386,30 @@ class PlasmaModel:
 def optimize_plasma_parameters(psi_n, R_grid, grid, gm, 
                                exp_flux, exp_bprobe, exp_Ip, 
                                vac_flux, vac_bprobe, 
-                               flux_pos, bprobe_pos):
-    
+                               flux_pos, bprobe_pos,
+                               weight_ip = 1e-6
+):
+    """
+    Determine the optimal current density and coefficients form the plasma equilibrium
+
+    :param psi_n: normalized poloidal flux array
+    :param R_grid: grid array along R direction
+    :param grid: defined grid of Equilibrium solver
+    :param gm: green matrix
+    :param exp_flux: recorded experimental values from the flux loops
+    :param exp_bprobe: recorded experimentla values from the magnetic probes
+    :param exp_Ip: recorded experimental values of plasma current
+    :param vac_flux: calculated contribution of the equiupments to the poloidal flux at each defined flux loops
+    :param vac_bprobe: calculated contribution of of the equipments to the magnetic signal at each defined magnetic probes
+    :param flux_pos: position of each provided flux loops
+    :param bprobe_pos: position of each provided magnetic probes
+    :param weight_ip: weight to the plasma current and current density for optimizaiton
+    """
+    # define constants
     mu0 = 4 * np.pi * 1e-7
     area = grid.dr * grid.dz
+
+    # mask the inner region of the plasma
     inside = (psi_n >= 0.0) & (psi_n <= 1.0)
     
     J1 = np.zeros_like(psi_n)
@@ -394,34 +418,46 @@ def optimize_plasma_parameters(psi_n, R_grid, grid, gm,
     R_in = R_grid[inside]
     psi_n_in = psi_n[inside]
     
+    # define two types of current density profiles
+
+    # NOTE: why define two types of current density profiles where do they come from?
     J1[inside] = R_in * (1.0 - psi_n_in)                  
     J2[inside] = (1.0 / (mu0 * R_in)) * (1.0 - psi_n_in)  
     
     active_indices = np.argwhere(inside)
     
+    # extract numbers of each diagnostics used
     N_flux = len(exp_flux)
     N_probes = len(exp_bprobe)
     
     # ---> FIX: Add +1 to the matrix size for the Ip constraint <---
     N_total = N_flux + N_probes + 1 
     
+    # blank arrays for data of least square optimization
     A = np.zeros((N_total, 2))
     b = np.zeros(N_total)
     
     for idx in active_indices:
+
+        # determine (R,Z) coordinate of the current grid
         i_s, j_s = idx
         R_s = grid.r_1d[i_s]
         z_s = grid.z_1d[j_s]
         
+        # determine value of the current at this grid
         I1 = J1[i_s, j_s] * area
         I2 = J2[i_s, j_s] * area
         
+        # find the sum of plasma's contribution of each flux loops to the current grid point
+        # and store to A
         for k in range(N_flux):
             R_d, z_d = flux_pos[k] 
             g_psi = gm.psi_green(R_s, z_s, R_d, z_d)
             A[k, 0] += g_psi * I1
             A[k, 1] += g_psi * I2
             
+        # find the sum of plasma's contribuion of each magnetic probes to the current grid point
+        # and store to A
         for k in range(N_probes):
             R_d, z_d, theta = bprobe_pos[k] 
             g_br, g_bz = gm.b_field_green(R_s, z_s, R_d, z_d)
@@ -429,25 +465,32 @@ def optimize_plasma_parameters(psi_n, R_grid, grid, gm,
             A[N_flux + k, 0] += g_b_proj * I1
             A[N_flux + k, 1] += g_b_proj * I2
 
+    # Calculate the plasma's contribution to the given flux loops 
+    # using experimental values and calculated vacuum flux
     for k in range(N_flux):
         b[k] = exp_flux[k] - vac_flux[k]
-        
+    
+    # Calculate the plasma's contribution to the given magnetic probes 
+    # using experimental values and calculated vacuum magnetic fields
     for k in range(N_probes):
         b[N_flux + k] = exp_bprobe[k] - vac_bprobe[k]
 
     # ---> FIX: Apply the Total Current Constraint <---
     # We multiply by 1e-6 so the massive Ip value (~50,000) 
     # doesn't completely drown out the tiny sensor values (~0.01)
-    weight_ip = 1e-6
+
+    # NOTE: why change the value of the last index not adding in new constraint value?
     A[-1, 0] = np.sum(J1) * area * weight_ip
     A[-1, 1] = np.sum(J2) * area * weight_ip
     b[-1] = exp_Ip * weight_ip
 
+    # find optimized parameters for plasma density profile
     x, residuals, _, _ = np.linalg.lstsq(A, b, rcond=None)
     
     optimal_alpha = x[0]
     optimal_beta = x[1]
     
+    # determine optimal density profile as linear sum of J1 and J2
     J_phi_optimal = (optimal_alpha * J1) + (optimal_beta * J2)
     
     return J_phi_optimal, optimal_alpha, optimal_beta
