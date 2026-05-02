@@ -195,19 +195,199 @@ class PlasmaModel:
         
         return psi_plasma   
     
-    def get_macroscopic_parameters(self, grid, psi_total):
+    def calc_current_density_2nd_order(self, R_grid: np.ndarray, psi_n: np.ndarray, 
+                                       alpha1: float, alpha2: float, 
+                                       beta1: float, beta2: float) -> np.ndarray:
+        """
+        Calculates J_phi using a 2nd-order zero-edge polynomial profile basis.
+        
+        :param R_grid: 2D array of R coordinates
+        :param psi_n: 2D array of normalized poloidal flux
+        :param alpha1, alpha2: 1st and 2nd order pressure gradient coefficients
+        :param beta1, beta2: 1st and 2nd order poloidal current function coefficients
+        :return: 2D array of toroidal current density J_phi
+        """
+        import numpy as np
+        
+        # Create a mask so current is strictly zero outside the plasma
+        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
+        
+        # Initialize an array of zeros
+        J_phi = np.zeros_like(R_grid)
+        
+        # Extract only the coordinates inside the plasma
+        R_in = R_grid[inside_plasma]
+        psi_n_in = psi_n[inside_plasma]
+        
+        # Calculate the 1st-order terms: (1 - psi_N)
+        term1_1st = alpha1 * R_in / self.mu0    # divided by mu0 to match beta magnitude
+        term2_1st = beta1 / (self.mu0 * R_in)
+        
+        # Calculate the 2nd-order terms: (1 - psi_N)^2
+        term1_2nd = alpha2 * R_in / self.mu0    # divided by mu0 to match beta magnitude
+        term2_2nd = beta2 / (self.mu0 * R_in)
+        
+        # Assemble the total current density
+        J_phi[inside_plasma] = ((term1_1st + term2_1st) * (1.0 - psi_n_in) + 
+                                (term1_2nd + term2_2nd) * (1.0 - psi_n_in)**2)
+        
+        # Clamp the current density
+        # Plasma current should not flow backwards relative to the main Ip
+        J_phi = np.clip(J_phi, 0.0, None)
+        
+        return J_phi
+    
+    def optimize_parameters_2nd_order(self, grid, psi_n, exp_Ip, 
+                                      flux_measured, bprobe_measured, 
+                                      vac_flux, vac_bprobe, 
+                                      G_flux, G_bprobe, 
+                                      noise_flux=1.0, noise_bprobe=1.0, noise_Ip=1.0, 
+                                      option_regularization=False,
+                                      basis_choice=4):
+        """
+        Optimizes the 4 free parameters for a 2nd-order profile using weighted least-squares SVD.
+        
+        :param grid: EquilibriumGrid object
+        :param psi_n: 2D array of the current iteration's normalized flux
+        :param exp_Ip: Total measured plasma current [Amperes]
+        :param flux_measured: List/Array of experimental flux loop measurements
+        :param bprobe_measured: List/Array of experimental B-probe measurements
+        :param vac_flux: Array of vacuum flux at the flux loops
+        :param vac_bprobe: Array of vacuum magnetic field at the B-probes
+        :param G_flux: 3D Array of Green's functions for the flux loops
+        :param G_bprobe: 3D Array of Green's functions for the B-probes
+        :param noise_flux: Estimated uncertainty for flux loops [Webers]
+        :param noise_bprobe: Estimated uncertainty for B-probes [Tesla]
+        :param noise_Ip: Estimated uncertainty for total plasma current [Amperes]
+        :return: Dictionary containing the optimized alpha1, alpha2, beta1, beta2
+        """
+        import numpy as np
+        
+        # 1. Setup Weights (1 / sigma)
+        w_flux = np.ones(len(flux_measured)) / noise_flux
+        w_bprobe = np.ones(len(bprobe_measured)) / noise_bprobe
+        w_Ip = np.array([1.0 / noise_Ip])
+        w_total = np.concatenate([w_flux, w_bprobe, w_Ip])
+        
+        # 2. Setup Basis Functions (Evaluated only inside the plasma)
+        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
+        B1, B2, B3, B4 = [np.zeros_like(grid.R) for _ in range(4)]
+        
+        R_in = grid.R[inside_plasma]
+        psi_in = psi_n[inside_plasma]
+        
+        # Scale Basis 1 and 2 by 1/mu0 to equalize dimensions
+        B1[inside_plasma] = (R_in / self.mu0) * (1.0 - psi_in) 
+        B2[inside_plasma] = (R_in / self.mu0) * (1.0 - psi_in)**2 / self.mu0
+        B3[inside_plasma] = (1.0 / (self.mu0 * R_in)) * (1.0 - psi_in)
+        B4[inside_plasma] = (1.0 / (self.mu0 * R_in)) * (1.0 - psi_in)**2
+        
+        if basis_choice == 4:
+            bases = [B1, B2, B3, B4]
+        elif basis_choice == 2:
+            bases = [B1, B3]  # Only 1st order terms
+        dA = grid.dr * grid.dz
+        
+        # 3. Build the Response Matrix (A)
+        if basis_choice == 4:
+            A_matrix = np.zeros((len(w_total), 4))
+        elif basis_choice == 2:
+            A_matrix = np.zeros((len(w_total), 2))
+        
+        
+        for j, basis in enumerate(bases):
+            row_idx = 0
+            # Flux loop responses
+            for i in range(len(flux_measured)):
+                A_matrix[row_idx, j] = np.sum(G_flux[i] * basis * dA)
+                row_idx += 1
+            # B-probe responses
+            for i in range(len(bprobe_measured)):
+                A_matrix[row_idx, j] = np.sum(G_bprobe[i] * basis * dA)
+                row_idx += 1
+            # Total plasma current constraint
+            A_matrix[row_idx, j] = np.sum(basis * dA)
+            
+        # 4. Prepare the Measurement Vector (b) -> Plasma signal only
+        b_flux = np.array(flux_measured) - np.array(vac_flux)
+        b_bprobe = np.array(bprobe_measured) - np.array(vac_bprobe)
+        b_Ip = np.array([exp_Ip])
+        b_vector = np.concatenate([b_flux, b_bprobe, b_Ip])
+        
+        # 5. Apply Weights and Solve using SVD
+        A_weighted = A_matrix * w_total[:, np.newaxis]
+        b_weighted = b_vector * w_total
+        
+        if option_regularization:
+            # Tikhonov Regularization (Ridge Penalty) to prevent overfitting and improve stability
+            # lambda_reg controls the strength of the penalty.             
+            lambda_reg = 1e-5 
+            
+            # Append a scaled 4x4 identity matrix to A, and 4 zeros to b
+            A_reg = np.vstack([A_weighted, lambda_reg * np.eye(4)])
+            b_reg = np.concatenate([b_weighted, np.zeros(4)])
+
+            # Solve using the regularized matrices
+            U, residuals, rank, singular_values = np.linalg.lstsq(A_reg, b_reg, rcond=None)
+
+        else:
+            U, residuals, rank, singular_values = np.linalg.lstsq(A_weighted, b_weighted, rcond=None)
+        
+        if basis_choice == 4:
+            return {
+                'alpha1': U[0],
+                'alpha2': U[1],
+                'beta1': U[2],
+                'beta2': U[3]
+            }
+        elif basis_choice == 2:
+            return {
+                'alpha1': U[0],
+                'alpha2': 0.0,
+                'beta1': U[1],
+                'beta2': 0.0
+            }
+
+    def get_macroscopic_parameters(self, grid, psi_total, psi_edge, vessel_mask=None):
         """
         Computes the macroscopic plasma parameters from the solved Grad-Shafranov equilibrium.
+        :param grid: EquilibriumGrid object containing R, Z coordinates
+        :param psi_total: 2D array of the converged total poloidal flux (Webers)
+        :param psi_edge: Edge flux value
+        :param vessel_mask: Optional boolean mask array where True indicates points inside the vacuum vessel
+        :return: A dictionary containing R_axis, Z_axis
         """
 
-        # 1. Magnetic Axis (Assuming positive Ip Hill topology)
-        axis_idx_R, axis_idx_Z = np.unravel_index(np.argmax(psi_total), psi_total.shape)
+        # Magnetic Axis (Assuming positive Ip Hill topology)
+        if vessel_mask is not None: # If a vessel mask is provided, only consider points inside the vessel for finding the axis
+            psi_masked = np.where(vessel_mask, psi_total, -np.inf)
+            axis_idx_R, axis_idx_Z = np.unravel_index(np.argmax(psi_masked), psi_total.shape)
+        else:   # Otherwise, find the axis from the entire grid (This may cause issues if there are numerical artifacts outside the vessel)
+            axis_idx_R, axis_idx_Z = np.unravel_index(np.argmax(psi_total), psi_total.shape)
+
         R_axis = grid.r_1d[axis_idx_R]
         Z_axis = grid.z_1d[axis_idx_Z]
+
+        # 1. Extract the 1D radial flux profile passing exactly through the Z-axis
+        psi_midplane = psi_total[:, axis_idx_Z]
+        
+        # 2. Find all R coordinates where the flux is greater than or equal to the edge flux
+        # (This assumes a positive plasma current where psi_axis > psi_edge)
+        inside_plasma_R = grid.r_1d[psi_midplane >= psi_edge]
+        
+        if len(inside_plasma_R) > 0:
+            R_in = np.min(inside_plasma_R)
+            R_out = np.max(inside_plasma_R)
+            # Minor radius is half the total midplane width
+            a_minor = (R_out - R_in) / 2.0
+        else:
+            # Failsafe if the plasma hasn't formed or the mask drops all points
+            a_minor = 0.0 
         
         return {
             'R_axis': R_axis,
-            'Z_axis': Z_axis
+            'Z_axis': Z_axis,
+            'a_minor': a_minor
         }
    
     def compute_macroscopic_parameters(self, grid, psi_total, exp_Ip, B_T0):
@@ -352,12 +532,12 @@ class PlasmaModel:
 
         # Highlight the Last Closed Flux Surface (LCFS)
         ax.contour(grid.R, grid.Z, psi_total, levels=[psi_edge], 
-                   colors='white', linewidths=3, linestyles='--')
+                   colors='white', linewidths=1, linestyles='--')
 
         # Mark the magnetic axis (Assuming positive Ip / Hill topology)
         axis_idx = np.unravel_index(np.argmax(psi_total, axis=None), psi_total.shape)
         r_axis, z_axis = grid.r_1d[axis_idx[0]], grid.z_1d[axis_idx[1]]
-        ax.plot(r_axis, z_axis, 'w+', markersize=15, markeredgewidth=3, label='Magnetic Axis')
+        ax.plot(r_axis, z_axis, 'w+', markersize=15, markeredgewidth=2, label='Magnetic Axis')
 
         # --- 2. Plot Machine Hardware (if provided) ---
         if machine is not None:
@@ -377,6 +557,9 @@ class PlasmaModel:
         plt.show()
 
     
+# ------------------------------------------------------------------------------------
+# Optimization Routine to Fit Plasma Parameters to Experimental Data
+# ------------------------------------------------------------------------------------
 
 def optimize_plasma_parameters(psi_n, R_grid, grid, gm, 
                                exp_flux, exp_bprobe, exp_Ip, 

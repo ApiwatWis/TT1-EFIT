@@ -367,6 +367,8 @@ class TT1Machine:
         
         Args:
             ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
+            t1 (float, optional): The start time for the plot.
+            t2 (float, optional): The end time for the plot.
             show_legend (bool): Whether to draw the legend.
             
         Returns:
@@ -458,7 +460,7 @@ class TT1Machine:
         return ax
 
 
-    def plot_signals(self, t_left_ms: float = None, t_right_ms: float = None):
+    def plot_signals(self, t_left_ms: float = None, t_right_ms: float = None, zoom_time_ms: bool = False):
         """Plots signals from flux loops, B-probes, plasma current, and PF coils."""
         fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True)
 
@@ -469,7 +471,7 @@ class TT1Machine:
                 if len(flux_loop.data) > 0:
                     axes[0].plot(flux_loop.time*1000.0, flux_loop.data, label=f'{self.magnetics.flux_loop[i].identifier} (Loop {i})')
 
-        if t_left_ms is not None and t_right_ms is not None:
+        if t_left_ms is not None and t_right_ms is not None and zoom_time_ms:
             axes[0].set_xlim(t_left_ms, t_right_ms)
 
         axes[0].set_ylabel('Flux [Wb]')
@@ -484,7 +486,7 @@ class TT1Machine:
                 if len(probe.data) > 0:
                     axes[1].plot(probe.time*1000.0, probe.data, label=self.magnetics.b_field_pol_probe[i].identifier)
 
-        if t_left_ms is not None and t_right_ms is not None:
+        if t_left_ms is not None and t_right_ms is not None and zoom_time_ms:
             axes[1].set_xlim(t_left_ms, t_right_ms)
 
         axes[1].set_ylabel('Magnetic Field [T]')
@@ -497,8 +499,12 @@ class TT1Machine:
             if len(ip_data.data) > 0:
                 axes[2].plot(ip_data.time*1000.0, ip_data.data, label=f'IP{i+1}')
 
-        if t_left_ms is not None and t_right_ms is not None:
+        if t_left_ms is not None and t_right_ms is not None and zoom_time_ms:
             axes[2].set_xlim(t_left_ms, t_right_ms)
+
+        if t_left_ms is not None and t_right_ms is not None:
+            axes[2].axvline(x=t_left_ms, color='grey', linestyle='-', label='t_left' if t_left_ms is not None else "")
+            axes[2].axvline(x=t_right_ms, color='grey', linestyle='-', label='t_right' if t_right_ms is not None else "")
 
         axes[2].set_ylabel('Current [A]')
         axes[2].set_title('Plasma Current (IP)')
@@ -509,6 +515,10 @@ class TT1Machine:
         for coil in self.pf_active.coil:
             if len(coil.current.data) > 0:
                 axes[3].plot(coil.current.time*1000.0, coil.current.data, label=f'{coil.name}')
+
+        if t_left_ms is not None and t_right_ms is not None:
+            axes[3].axvline(x=t_left_ms, color='grey', linestyle='-', label='t_left' if t_left_ms is not None else "")
+            axes[3].axvline(x=t_right_ms, color='grey', linestyle='-', label='t_right' if t_right_ms is not None else "")
 
         axes[3].set_xlabel('Time [ms]')
         axes[3].set_ylabel('Current [A]')
