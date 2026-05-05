@@ -163,8 +163,8 @@ class TT1Machine:
                     position=SensorGeometry(
                         r=float(bp_data.position.r),
                         z=float(bp_data.position.z),
-                        angle_pol=float(getattr(bp_data, 'poloidal_angle', None)),   # TODO: Fix this
-                        angle_tor=float(getattr(bp_data, 'toroidal_angle', None))    # TODO: Fix this
+                        angle_pol=float(getattr(bp_data, 'poloidal_angle', None)),   
+                        angle_tor=float(getattr(bp_data, 'toroidal_angle', None))    
                     ),
                     measure=SensorData(
                         time=bp_data.field.time,
@@ -267,6 +267,85 @@ class TT1Machine:
 
         return snapshot
 
+    def get_inner_limiter_surface(self, R_center: float = 0.65, Z_center: float = 0.0):
+        """
+        Automatically extracts the continuous plasma-facing inner boundary 
+        from the loaded limiter polygons using back-face culling.
+        
+        :param R_center: The estimated R coordinate of the plasma core (default 0.35m for TT-1).
+        :param Z_center: The estimated Z coordinate of the plasma core (default 0.0m).
+        :return: Tuple of (inner_R, inner_Z) ordered continuous NumPy arrays.
+        """
+        import numpy as np
+        facing_R = []
+        facing_Z = []
+        
+        for lim in self.wall.limiter:
+            # Skip empty limiter blocks
+            if len(lim.r) == 0 or len(lim.z) == 0:
+                continue
+                
+            r_arr = np.copy(lim.r)
+            z_arr = np.copy(lim.z)
+            
+            # 1. Ensure the polygon is perfectly closed
+            if r_arr[0] != r_arr[-1] or z_arr[0] != z_arr[-1]:
+                r_arr = np.append(r_arr, r_arr[0])
+                z_arr = np.append(z_arr, z_arr[0])
+                
+            # 2. Determine Winding Order (Calculate Signed Area)
+            area = 0.5 * np.sum(r_arr[:-1] * z_arr[1:] - r_arr[1:] * z_arr[:-1])
+            if area < 0:
+                # If Clockwise, reverse it to Counter-Clockwise (CCW) standard
+                r_arr = r_arr[::-1]
+                z_arr = z_arr[::-1]
+                
+            # 3. Evaluate every line segment in the polygon
+            for i in range(len(r_arr) - 1):
+                R1, Z1 = r_arr[i], z_arr[i]
+                R2, Z2 = r_arr[i+1], z_arr[i+1]
+                
+                # Edge Vector
+                dR = R2 - R1
+                dZ = Z2 - Z1
+                
+                # Outward Normal Vector for CCW polygons
+                N_R = dZ
+                N_Z = -dR
+                
+                # Midpoint of the segment
+                M_R = (R1 + R2) / 2.0
+                M_Z = (Z1 + Z2) / 2.0
+                
+                # Vector pointing from segment to the Plasma Center
+                V_R = R_center - M_R
+                V_Z = Z_center - M_Z
+                
+                # The Dot Product Test
+                dot_product = (N_R * V_R) + (N_Z * V_Z)
+                
+                # If positive, the segment is facing the plasma!
+                if dot_product > 1e-5: 
+                    facing_R.extend([R1, R2])
+                    facing_Z.extend([Z1, Z2])
+
+        # Safety check if no facing surfaces were detected
+        if not facing_R:
+            print("Warning: No plasma-facing limiter surfaces found.")
+            return np.array([]), np.array([])
+
+        # 4. Clean up duplicate corners and sort angularly into a continuous ring
+        points = np.column_stack((facing_R, facing_Z))
+        unique_points = np.unique(points, axis=0)
+        
+        # Calculate angle of each point relative to the plasma center
+        angles = np.arctan2(unique_points[:, 1] - Z_center, unique_points[:, 0] - R_center)
+        
+        # Sort the points by angle to form a perfect, continuous 1D boundary line
+        sort_idx = np.argsort(angles)
+        
+        return unique_points[sort_idx, 0], unique_points[sort_idx, 1]
+    
     def print_coordinates(self) -> None:
         """
         Prints the coordinates of each coil and magnetic sensor positions.
@@ -290,6 +369,8 @@ class TT1Machine:
         
         Args:
             ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
+            t1 (float, optional): The start time for the plot.
+            t2 (float, optional): The end time for the plot.
             show_legend (bool): Whether to draw the legend.
             
         Returns:
@@ -381,7 +462,7 @@ class TT1Machine:
         return ax
 
 
-    def plot_signals(self, t_left_ms: float = None, t_right_ms: float = None):
+    def plot_signals(self, t_left_ms: float = None, t_right_ms: float = None, zoom_time_ms: bool = False):
         """Plots signals from flux loops, B-probes, plasma current, and PF coils."""
         fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True)
 
@@ -392,7 +473,7 @@ class TT1Machine:
                 if len(flux_loop.data) > 0:
                     axes[0].plot(flux_loop.time*1000.0, flux_loop.data, label=f'{self.magnetics.flux_loop[i].identifier} (Loop {i})')
 
-        if t_left_ms is not None and t_right_ms is not None:
+        if t_left_ms is not None and t_right_ms is not None and zoom_time_ms:
             axes[0].set_xlim(t_left_ms, t_right_ms)
 
         axes[0].set_ylabel('Flux [Wb]')
@@ -407,7 +488,7 @@ class TT1Machine:
                 if len(probe.data) > 0:
                     axes[1].plot(probe.time*1000.0, probe.data, label=self.magnetics.b_field_pol_probe[i].identifier)
 
-        if t_left_ms is not None and t_right_ms is not None:
+        if t_left_ms is not None and t_right_ms is not None and zoom_time_ms:
             axes[1].set_xlim(t_left_ms, t_right_ms)
 
         axes[1].set_ylabel('Magnetic Field [T]')
@@ -420,8 +501,12 @@ class TT1Machine:
             if len(ip_data.data) > 0:
                 axes[2].plot(ip_data.time*1000.0, ip_data.data, label=f'IP{i+1}')
 
-        if t_left_ms is not None and t_right_ms is not None:
+        if t_left_ms is not None and t_right_ms is not None and zoom_time_ms:
             axes[2].set_xlim(t_left_ms, t_right_ms)
+
+        if t_left_ms is not None and t_right_ms is not None:
+            axes[2].axvline(x=t_left_ms, color='grey', linestyle='-', label='t_left' if t_left_ms is not None else "")
+            axes[2].axvline(x=t_right_ms, color='grey', linestyle='-', label='t_right' if t_right_ms is not None else "")
 
         axes[2].set_ylabel('Current [A]')
         axes[2].set_title('Plasma Current (IP)')
@@ -432,6 +517,10 @@ class TT1Machine:
         for coil in self.pf_active.coil:
             if len(coil.current.data) > 0:
                 axes[3].plot(coil.current.time*1000.0, coil.current.data, label=f'{coil.name}')
+
+        if t_left_ms is not None and t_right_ms is not None:
+            axes[3].axvline(x=t_left_ms, color='grey', linestyle='-', label='t_left' if t_left_ms is not None else "")
+            axes[3].axvline(x=t_right_ms, color='grey', linestyle='-', label='t_right' if t_right_ms is not None else "")
 
         axes[3].set_xlabel('Time [ms]')
         axes[3].set_ylabel('Current [A]')
