@@ -348,12 +348,12 @@ class EFIT:
         
         # --- prepare parameters ---
         if self.psi_coils is None: self.psi_coils = self.cal_vacuum_flux_on_grid()
-        if self.J_phi_scaled_init is None: self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
         if self.vac_loops is None: self.vac_loops = self._cal_vacuum_flux_at_loop()
         if self.G_flux is None: self.G_flux = self._cal_G_flux()
         if self.G_bprobe is None: self.G_bprobe = self._cal_G_bprobe()
         if self.vac_bprobe is None: self.vac_bprobe = self._cal_bprboe()
 
+        self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
         # --- extract experimental data ---
         exp_flux = np.array(self.snapshot["flux_loops"])[self.flux_loop_slice]
         exp_bprobe = np.array(self.snapshot["b_field_pol_probes"])[self.probe_indices]
