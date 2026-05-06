@@ -434,6 +434,7 @@ class EFIT:
                 "opt_alpha1": opt_alpha1, "opt_alpha2": opt_alpha2,
                 "opt_beta1": opt_beta1, "opt_beta2": opt_beta2,
                 "R_center": macro_quant["R_axis"], "Z_center": macro_quant["Z_axis"],
+                "a_minor": macro_quant["a_minor"],
                 "delta_psi": delta_psi_
             }
             for k, v in params.items(): append_dict_helper(k, v)
