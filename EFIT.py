@@ -138,11 +138,6 @@ class EFIT:
         self.flux_pos =  self._extract_flux_loop_pos(self.flux_loop_slice)
         self.bprobe_pos = self._extract_bprobe_pos(self.probe_indices)
 
-        for idx in self.probe_indices:
-            probe = self.tt1.magnetics.b_field_pol_probe[idx]
-            theta_rad = probe.position.angle_pol
-            self.bprobe_pos.append((probe.position.r, probe.position.z, theta_rad))
-
         ### Further parameters to be assigned during execution ###
         self.snapshot: dict = None
         self._current_time: float = None # for updating snapshot and diagnostics
@@ -224,11 +219,13 @@ class EFIT:
         
         if new_flux_loop_slice is not None and new_flux_loop_slice != self.flux_loop_slice:
             self.flux_loop_slice = new_flux_loop_slice
+            self.flux_pos = self._extract_flux_loop_pos(self.flux_loop_slice)
             self.vac_loops = self._cal_vacuum_flux_at_loop()
             self.G_flux = self._cal_G_flux()
         
         if new_probe_indices is not None and new_probe_indices != self.probe_indices:
             self.probe_indices = new_probe_indices
+            self.bprobe_pos = self._extract_bprobe_pos(self.probe_indices)
             self.G_bprobe = self._cal_G_bprobe()
             self.vac_bprobe = self._cal_bprboe()
 
