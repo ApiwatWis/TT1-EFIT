@@ -112,10 +112,6 @@ class EFIT:
 
         ### EFIT parameters ###
 
-        # initial guessed parameters
-        self.R_center_init_guess: float = 0.60
-        self.Z_center_init_guess: float = 0.00
-
         # optmization parameters
         self.max_iterations: int = 2000
         self.tolerance: float = 1e-4
@@ -497,7 +493,7 @@ if __name__ == "__main__":
     # --- time 1 ---
     snapshot = solver.load_snapshot(time = 340/1000)
 
-    history = solver.picard_optimization(prev_R=solver.R_center_init_guess, prev_Z=solver.Z_center_init_guess)
+    history = solver.picard_optimization(prev_R=solver.R_center_vessel, prev_Z=solver.Z_center_vessel)
     
     # Assuming your TT1Machine instance is named `tt1`
     psi_edge = solver.cal_psi_edge()
@@ -514,7 +510,7 @@ if __name__ == "__main__":
 
     # --- time 2 ---
     solver.update_params(new_time = 380/1000)
-    history = solver.picard_optimization(prev_R=solver.R_center_init_guess, prev_Z=solver.Z_center_init_guess)
+    history = solver.picard_optimization(prev_R=solver.R_center_vessel, prev_Z=solver.Z_center_vessel)
     psi_edge = solver.cal_psi_edge()
 
     solver.plasma.plot_flux_map(
