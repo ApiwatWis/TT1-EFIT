@@ -37,7 +37,6 @@ def plot_crossection(
 
 ### EFIT class ###
 
-# TODO: in time loop add condition for displacement
 # TODO: add psi_plasma extraction
 class EFIT:
     """
@@ -59,6 +58,26 @@ class EFIT:
             return 1.0 * (1.0 - (r_dist / a_minor_guess)**2)
         
         return 0.0
+
+    def _extract_flux_loop_pos(self, flux_loop_slice: list[int] | slice):
+        flux_loop_pos = [
+            (loop.position[0].r, loop.position[0].z) 
+            for loop in self.tt1.magnetics.flux_loop[self.flux_loop_slice]
+            ]
+        
+        return flux_loop_pos
+
+    def _extract_bprobe_pos(self, probe_indices: list[int] | slice):
+        bprobe_pos = []
+
+        for idx in probe_indices:
+            probe = self.tt1.magnetics.b_field_pol_probe[idx]
+            theta_rad = probe.position.angle_pol
+            bprobe_pos.append((probe.position.r, probe.position.z, theta_rad))
+        
+        return bprobe_pos
+
+
     def __init__(
         self, 
         tt1: TT1Machine,
@@ -116,8 +135,8 @@ class EFIT:
         self.G_plasma_matrix = self.plasma.get_plasma_response(self.grid, self.gm)
 
         ### Derived parametes ###
-        self.flux_pos =  [(loop.position[0].r, loop.position[0].z) for loop in self.tt1.magnetics.flux_loop[self.flux_loop_slice]]
-        self.bprobe_pos = []
+        self.flux_pos =  self._extract_flux_loop_pos(self.flux_loop_slice)
+        self.bprobe_pos = self._extract_bprobe_pos(self.probe_indices)
 
         for idx in self.probe_indices:
             probe = self.tt1.magnetics.b_field_pol_probe[idx]
@@ -151,6 +170,7 @@ class EFIT:
         self.psi_edge: float = None
 
 
+    # BUG: this checking function is incomplete for other variables beside snapshot
     def _check_existance(self, param):
         """
         helper function to check existence of derived parameters before calculation
@@ -469,6 +489,8 @@ class EFIT:
         return self.psi_edge
 
 if __name__ == "__main__":
+    # quick tests
+
     tt1 = TT1Machine(shot = 1641, run = 1003)
     flux_loop_slice = slice(None, 5)
     probe_indices = [0,3,6,9]
