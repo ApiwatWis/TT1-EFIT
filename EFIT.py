@@ -38,6 +38,7 @@ def plot_crossection(
 ### EFIT class ###
 
 # TODO: in time loop add condition for displacement
+# TODO: add psi_plasma extraction
 class EFIT:
     """
     Central class for equilibrium reconstruction that coordinates and integrates
@@ -347,7 +348,7 @@ class EFIT:
         
         # --- prepare parameters ---
         if self.psi_coils is None: self.psi_coils = self.cal_vacuum_flux_on_grid()
-        if self.J_phi_scaled is None: self.J_phi_scaled = self.initialize_scaled_J(prev_R, prev_Z)
+        if self.J_phi_scaled_init is None: self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
         if self.vac_loops is None: self.vac_loops = self._cal_vacuum_flux_at_loop()
         if self.G_flux is None: self.G_flux = self._cal_G_flux()
         if self.G_bprobe is None: self.G_bprobe = self._cal_G_bprobe()
@@ -369,7 +370,7 @@ class EFIT:
         # calculate plasma response from current guess
         psi_coils = self.psi_coils
 
-        psi_plasma = self.plasma.calc_plasma_flux_fast(self.grid, self.J_phi_scaled, self.G_plasma_matrix)
+        psi_plasma = self.plasma.calc_plasma_flux_fast(self.grid, self.J_phi_scaled_init, self.G_plasma_matrix)
 
         # superposition the vacuum flux and plasma flux
         self.psi_i_total = psi_coils + psi_plasma
