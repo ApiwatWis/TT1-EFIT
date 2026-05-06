@@ -119,7 +119,7 @@ class EFIT:
         self.flux_pos =  [(loop.position[0].r, loop.position[0].z) for loop in self.tt1.magnetics.flux_loop[self.flux_loop_slice]]
         self.bprobe_pos = []
 
-        for idx in probe_indices:
+        for idx in self.probe_indices:
             probe = self.tt1.magnetics.b_field_pol_probe[idx]
             theta_rad = probe.position.angle_pol
             self.bprobe_pos.append((probe.position.r, probe.position.z, theta_rad))
@@ -145,6 +145,7 @@ class EFIT:
 
         # current density
         self.J_phi_scaled: np.ndarray = None
+        self.J_phi_scaled_init: np.ndarray = None
 
         # flux edge
         self.psi_edge: float = None
@@ -235,9 +236,9 @@ class EFIT:
                         g_psi = self.gm.psi_green(R_s, z_s, R_d, z_d)
                         self.G_coils_matrix[pf_i, i, j] += g_psi * turns 
         
+        print("PF Coils Response Matrix Precomputation Complete!")
         return self.G_coils_matrix
 
-        print("PF Coils Response Matrix Precomputation Complete!")
 
     def cal_vacuum_flux_on_grid(self):
         """
@@ -261,7 +262,7 @@ class EFIT:
         # Ensure that all required derived parameters exist
         self._check_existance(self.snapshot)
 
-        self.vac_loops = np.zeros(len(self.tt1.magnetics.flux_loop[flux_loop_slice]))
+        self.vac_loops = np.zeros(len(self.tt1.magnetics.flux_loop[self.flux_loop_slice]))
         for k, (R_d, z_d) in enumerate(self.flux_pos):
             for pf_i, coil in enumerate(self.tt1.pf_active.coil):
                 I_s = self.snapshot['pf_currents'][pf_i]
@@ -335,9 +336,9 @@ class EFIT:
                 J_phi_initial[i,j] = self.plasma_current_density_profile(R=R, Z=Z, R_center=R_center, Z_center=Z_center)
 
         # scale current density according to measured plasma current from Rogowski coil
-        measured_Ip = snapshot["Ip"][0]
+        measured_Ip = self.snapshot["Ip"][0]
         self.J_phi_scaled = self.plasma.scale_current_to_measured_Ip(J_phi_initial, self.grid.dr, self.grid.dz, measured_Ip)
-
+        self.J_phi_scaled_init = self.J_phi_scaled
         return self.J_phi_scaled
 
     ### Main picard optimizer function ###
@@ -353,8 +354,8 @@ class EFIT:
         if self.vac_bprobe is None: self.vac_bprobe = self._cal_bprboe()
 
         # --- extract experimental data ---
-        exp_flux = np.array(self.snapshot["flux_loops"])[flux_loop_slice]
-        exp_bprobe = np.array(self.snapshot["b_field_pol_probes"])[probe_indices]
+        exp_flux = np.array(self.snapshot["flux_loops"])[self.flux_loop_slice]
+        exp_bprobe = np.array(self.snapshot["b_field_pol_probes"])[self.probe_indices]
         exp_Ip = self.snapshot["Ip"][0]
 
         # --- Picard Optimization ---
