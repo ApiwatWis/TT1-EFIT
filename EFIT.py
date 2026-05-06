@@ -49,7 +49,6 @@ class EFIT:
     # default parameters for initialization
 
     def default_plasma_current_density_profile(self, R, Z, R_center, Z_center, a_minor_guess=0.10):
-        #TODO: add functions to change snapshots and diagnostic parameters
         """
         Define the plasma density profile in `initialize_scaled_J` as simple parabolic
         """    
@@ -99,7 +98,7 @@ class EFIT:
         self.Z_center_init_guess: float = 0.00
 
         # optmization parameters
-        self.max_iterations: int = 100
+        self.max_iterations: int = 2000
         self.tolerance: float = 1e-4
         self.mixing_fraction: float = 0.2
 
@@ -196,6 +195,8 @@ class EFIT:
             self._current_time = new_time
             self.snapshot = self.load_snapshot(new_time)
             self.psi_coils = self.cal_vacuum_flux_on_grid()
+            self.vac_loops = self._cal_vacuum_flux_at_loop()
+            self.vac_bprobe = self._cal_bprboe()
 
         if new_current_density is not None and new_current_density != self.default_plasma_current_density_profile:
             self.plasma_current_density_profile = new_current_density
