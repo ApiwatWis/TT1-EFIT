@@ -414,13 +414,16 @@ class EFIT:
             noise_bprobe = 10**round(np.log10(np.max(np.abs(exp_bprobe))))
             noise_Ip = 10**round(np.log10(np.max(np.abs(exp_Ip)))) 
 
-            params = self.plasma.optimize_parameters_2nd_order(
+            params, res = self.plasma.optimize_parameters_2nd_order(
                 self.grid, psi_i_total_norm, exp_Ip, 
                 exp_flux, exp_bprobe, 
                 self.vac_loops, self.vac_bprobe, 
                 self.G_flux, self.G_bprobe,
                 noise_flux=noise_flux, noise_bprobe=noise_bprobe, noise_Ip=noise_Ip, basis_choice=2
             )
+
+            # norm of residual
+            res_norm = np.linalg.norm(res)
 
             opt_alpha1, opt_alpha2 = params['alpha1'], params['alpha2']
             opt_beta1, opt_beta2 = params['beta1'], params['beta2']
@@ -448,7 +451,8 @@ class EFIT:
                 "opt_beta1": opt_beta1, "opt_beta2": opt_beta2,
                 "R_center": macro_quant["R_axis"], "Z_center": macro_quant["Z_axis"],
                 "a_minor": macro_quant["a_minor"],
-                "delta_psi": delta_psi_
+                "delta_psi": delta_psi_,
+                "residual": res_norm 
             }
             for k, v in params.items(): append_dict_helper(k, v)
             
