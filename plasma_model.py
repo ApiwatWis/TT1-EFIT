@@ -340,14 +340,14 @@ class PlasmaModel:
                 'alpha2': U[1],
                 'beta1': U[2],
                 'beta2': U[3]
-            }
+            }, residuals
         elif basis_choice == 2:
             return {
                 'alpha1': U[0],
                 'alpha2': 0.0,
                 'beta1': U[1],
                 'beta2': 0.0
-            }
+            }, residuals
 
     def get_macroscopic_parameters(self, grid, psi_total, psi_edge, vessel_mask=None):
         """
