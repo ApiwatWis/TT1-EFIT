@@ -476,7 +476,7 @@ class EFIT:
             self.J_phi_scaled = J_phi_new
 
         # add iterations to history dict
-        history_dict["iteration"] = np.arange(0, iteration, 1)
+        history_dict["iteration"] = np.arange(0, iteration+1, 1)
 
         return history_dict
     
