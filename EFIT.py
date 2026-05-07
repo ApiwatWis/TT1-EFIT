@@ -59,10 +59,10 @@ class EFIT:
         
         return 0.0
 
-    def _extract_flux_loop_pos(self, flux_loop_slice: list[int] | slice):
+    def _extract_flux_loop_pos(self, flux_loop_indices: list[int] | slice):
         flux_loop_pos = [
             (loop.position[0].r, loop.position[0].z) 
-            for loop in self.tt1.magnetics.flux_loop[self.flux_loop_slice]
+            for loop in np.array(self.tt1.magnetics.flux_loop)[self.flux_loop_indices]
             ]
         
         return flux_loop_pos
@@ -81,7 +81,7 @@ class EFIT:
     def __init__(
         self, 
         tt1: TT1Machine,
-        flux_loop_slice: list[int] | slice, 
+        flux_loop_indices: list[int] | slice, 
         probe_indices: list[int] | slice
         ):
 
@@ -89,7 +89,7 @@ class EFIT:
         self.tt1: TT1Machine = tt1
 
         # Diagnostics parameters
-        self.flux_loop_slice: list[int] | slice = flux_loop_slice
+        self.flux_loop_indices: list[int] | slice = flux_loop_indices
         self.probe_indices: list[int] | slice = probe_indices
 
         # Computational grid
@@ -131,7 +131,7 @@ class EFIT:
         self.G_plasma_matrix = self.plasma.get_plasma_response(self.grid, self.gm)
 
         ### Derived parametes ###
-        self.flux_pos =  self._extract_flux_loop_pos(self.flux_loop_slice)
+        self.flux_pos =  self._extract_flux_loop_pos(self.flux_loop_indices)
         self.bprobe_pos = self._extract_bprobe_pos(self.probe_indices)
 
         ### Further parameters to be assigned during execution ###
@@ -194,7 +194,7 @@ class EFIT:
     def update_params(
         self, 
         new_time=None, 
-        new_flux_loop_slice=None, 
+        new_flux_loop_indices=None, 
         new_probe_indices=None,
         new_current_density=None
         ):
@@ -213,9 +213,9 @@ class EFIT:
             self.plasma_current_density_profile = new_current_density
             self.J_phi_scaled = self.initialize_scaled_J()
         
-        if new_flux_loop_slice is not None and new_flux_loop_slice != self.flux_loop_slice:
-            self.flux_loop_slice = new_flux_loop_slice
-            self.flux_pos = self._extract_flux_loop_pos(self.flux_loop_slice)
+        if new_flux_loop_indices is not None and new_flux_loop_indices != self.flux_loop_indices:
+            self.flux_loop_indices = new_flux_loop_indices
+            self.flux_pos = self._extract_flux_loop_pos(self.flux_loop_indices)
             self.vac_loops = self._cal_vacuum_flux_at_loop()
             self.G_flux = self._cal_G_flux()
         
@@ -277,7 +277,7 @@ class EFIT:
         # Ensure that all required derived parameters exist
         self._check_existance(self.snapshot)
 
-        self.vac_loops = np.zeros(len(self.tt1.magnetics.flux_loop[self.flux_loop_slice]))
+        self.vac_loops = np.zeros(len(np.array(self.tt1.magnetics.flux_loop)[self.flux_loop_indices]))
         for k, (R_d, z_d) in enumerate(self.flux_pos):
             for pf_i, coil in enumerate(self.tt1.pf_active.coil):
                 I_s = self.snapshot['pf_currents'][pf_i]
@@ -369,7 +369,7 @@ class EFIT:
 
         self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
         # --- extract experimental data ---
-        exp_flux = np.array(self.snapshot["flux_loops"])[self.flux_loop_slice]
+        exp_flux = np.array(self.snapshot["flux_loops"])[self.flux_loop_indices]
         exp_bprobe = np.array(self.snapshot["b_field_pol_probes"])[self.probe_indices]
         exp_Ip = self.snapshot["Ip"][0]
 
@@ -457,7 +457,8 @@ class EFIT:
             for k, v in params.items(): append_dict_helper(k, v)
             
             if delta_psi_ < self.tolerance:
-                print(f"Convergence achieved at iteration {iteration} with delta_psi {delta_psi_:.4e}")
+                if verbose:
+                    print(f"Convergence achieved at iteration {iteration} with delta_psi {delta_psi_:.4e}")
                 break
             
             if verbose:
@@ -489,10 +490,11 @@ if __name__ == "__main__":
     # quick tests
 
     tt1 = TT1Machine(shot = 1641, run = 1003)
-    flux_loop_slice = slice(None, 5)
+    flux_loop_indices = slice(None,5)
+
     probe_indices = [0,3,6,9]
 
-    solver = EFIT(tt1, flux_loop_slice, probe_indices)
+    solver = EFIT(tt1, flux_loop_indices, probe_indices)
 
     # --- time 1 ---
     snapshot = solver.load_snapshot(time = 340/1000)
@@ -513,7 +515,7 @@ if __name__ == "__main__":
     )
 
     # --- time 2 ---
-    solver.update_params(new_time = 380/1000)
+    solver.update_params(new_time = 380/1000, new_flux_loop_indices=[0,1,4,5,6])
     history = solver.picard_optimization(prev_R=solver.R_center_vessel, prev_Z=solver.Z_center_vessel)
     psi_edge = solver.cal_psi_edge()
 
