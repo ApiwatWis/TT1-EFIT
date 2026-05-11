@@ -14,7 +14,7 @@ time_control = 340
 
 def update_params_tester(
     new_time=time_control,
-    new_flux_loop_slice=flux_loop_slice_control,
+    flux_loop_indices=flux_loop_slice_control,
     new_probe_indices=probe_indices_control,
     show_plot=False
     ) -> np.ndarray:
@@ -24,7 +24,7 @@ def update_params_tester(
 
     tt1_control = TT1Machine(shot=shot_number, run=run_number)
 
-    solver_control = EFIT(tt1_control, flux_loop_slice=flux_loop_slice_control, probe_indices=probe_indices_control)
+    solver_control = EFIT(tt1_control, flux_loop_indices=flux_loop_slice_control, probe_indices=probe_indices_control)
     snapshot_control = solver_control.load_snapshot(time = time_control / 1000)
 
     # compute green matrix for vacuum flux
@@ -36,12 +36,12 @@ def update_params_tester(
     psi_control = solver_control.psi_i_total
 
     # --- Experimental calculation ---
-    # flux_loop_slice = slice(None, 5) #same parameter
+    # flux_loop_indices = slice(None, 5) #same parameter
     # probe_indices = [1,4,7,10]
 
     tt1_exp = TT1Machine(shot=shot_number,run=run_number)
 
-    solver_exp = EFIT(tt1_exp, flux_loop_slice=new_flux_loop_slice, probe_indices=new_probe_indices)
+    solver_exp = EFIT(tt1_exp, flux_loop_indices=flux_loop_indices, probe_indices=new_probe_indices)
     snapshot_exp = solver_exp.load_snapshot(time = new_time/1000)
 
     # compute green matrix for vacuum flux
@@ -55,7 +55,7 @@ def update_params_tester(
     # update the diagnostic parameter
     solver_exp.update_params(
         new_time=time_control/1000, 
-        new_flux_loop_slice=flux_loop_slice_control, 
+        new_flux_loop_indices=flux_loop_slice_control, 
         new_probe_indices=probe_indices_control
         )
 
@@ -82,19 +82,56 @@ if __name__ == "__main__":
     update_params_tester(new_probe_indices=[1,4,7,10],show_plot=False)
 
     # Flux loops
-    # Compare results from two EFIT obejcts. The first one (control) computes directly with flux_loop_slice
+    # Compare results from two EFIT obejcts. The first one (control) computes directly with flux_loop_indices
     # slice(None,5). The second one (exp) is switced from slice(2,7) to slice(None,5)
 
-    print("\033[92mTesting update_params in EFIT class (update flux_loop_slice)\033[0m") 
-    update_params_tester(new_flux_loop_slice=slice(2,7),show_plot=False)
+    print("\033[92mTesting update_params in EFIT class (update flux_loop_indices)\033[0m") 
+    update_params_tester(flux_loop_indices=slice(2,7),show_plot=False)
 
     # Time change
     # Compare results from two EFIT obejcts. The first one (control) computes directly with time
     # 340 ms. The second one (exp) is switced from 380 ms to 340 ms.
-    print("\033[92mTesting update_params in EFIT class (update flux_loop_slice)\033[0m")
+    print("\033[92mTesting update_params in EFIT class (update new_time)\033[0m")
     update_params_tester(new_time=380/1000,show_plot=False)
 
     
     # combine all previous tests
     print("\033[92mTesting update_params in EFIT class (update all params)\033[0m")
-    update_params_tester(new_time=380/1000,new_probe_indices=[1,4,7,10], new_flux_loop_slice=slice(2,7), show_plot=False)
+    update_params_tester(new_time=380/1000,new_probe_indices=[1,4,7,10], flux_loop_indices=slice(2,7), show_plot=False)
+
+    # --- test calculation of flux loops and tangential magnetic probe signals---
+    print("\033[92mTesting _calc_vacuum_flux_at_loop and _cal_bprobe in EFIT class (update new_time)\033[0m")
+
+    # Set up parameters and classes
+    tt1 = TT1Machine(shot=3475, run=1003) # use show without plasma
+    flux_loop_indices = slice(0,5)
+    probe_indices = list(range(0,12))
+
+    solver = EFIT(tt1, flux_loop_indices=flux_loop_indices, probe_indices=probe_indices)
+    snapshot = solver.load_snapshot(time = 0)
+
+    # calculate signals
+    flux_loop_signal = np.asarray(solver._cal_vacuum_flux_at_loop())
+    bprobe_signal = np.asarray(solver._cal_bprboe())
+
+    tol = 1e-10
+    errors = []
+
+    # check flux loops
+    bad_flux = np.abs(flux_loop_signal) >= tol
+    if np.any(bad_flux):
+        errors.append(
+            f"Flux loop signals too high at indices {np.where(bad_flux)[0].tolist()}: "
+            f"{flux_loop_signal[bad_flux]}"
+        )
+
+    # check magnetic probes
+    bad_probe = np.abs(bprobe_signal) >= tol
+    if np.any(bad_probe):
+        errors.append(
+            f"Magnetic probe signals too high at indices {np.where(bad_probe)[0].tolist()}: "
+            f"{bprobe_signal[bad_probe]}"
+        )
+
+    # raise all errors together
+    assert not errors, "\n".join(errors)
