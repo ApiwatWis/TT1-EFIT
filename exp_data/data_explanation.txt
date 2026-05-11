@@ -1,0 +1,22 @@
+สามารถดาวน์โหลด discharges ที่ไม่มี plasma เพื่อเอาไปวิเคราะห์ก่อนได้ตามล้ิงค์ด้านล่างนี้:
+
+http://202.44.15.101:8080/share.cgi?ssid=2b0457ef69e24edcb319a927254d6a32
+
+Note: 
+1641 - With plasma, Reference discharge from Shuangbao Shu et al 2025 JINST 20 P01013
+1643 - With plasma, Normal discharge
+2178 - With plasma, HXR measurement
+3475 - No plasma, current through coils only
+3481 - No plasma, current through coils only
+3482 - No plasma, current through coils only
+3485 - No plasma, current through coils only, No IT1
+3486 - No plasma, current through coils only, No IT1
+3487 - No plasma, current through coils only, No IT1
+3488 - No plasma, current through coils only, No IT1
+3543 - No plasma
+3544 - No plasma
+3545 - No plasma
+3546 - No plasma
+3548 - No plasma
+3549 - No plasma
+3550 - No plasma
