@@ -38,6 +38,7 @@ def plot_crossection(
 ### EFIT class ###
 
 # TODO: add psi_plasma extraction
+# TODO: probe_indices does not yet support slice object
 class EFIT:
     """
     Central class for equilibrium reconstruction that coordinates and integrates
@@ -304,7 +305,7 @@ class EFIT:
 
     def _cal_bprboe(self):
         """
-        Calculate magnetic field at each magnetic probes from measured plasma current
+        Calculate vacuum magnetic field at each magnetic probes
         """
 
         self.vac_bprobe = np.zeros(len(self.bprobe_pos))
