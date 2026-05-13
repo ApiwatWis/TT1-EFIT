@@ -107,6 +107,7 @@ class TT1Machine:
         self.shot = shot
         self.run = run
         self.pf_active = PFActiveIDS()
+        self.tf = SensorData()
         self.magnetics = MagneticsIDS()
         self.wall = WallIDS()
         self.user = 'apiwat'
@@ -142,6 +143,13 @@ class TT1Machine:
                     turns=coil_data.element[0].turns_with_sign
                 )
                 self.pf_active.coil.append(pf_coil)
+
+            # Fetch Toroidal Field (TF) coils data
+            tf_ids = db_entry.get('tf')
+            self.tf = SensorData(
+                time=tf_ids.time,
+                data=tf_ids.coil[0].current.data
+            )
 
             # Fetch magnetics data
             magnetics_ids = db_entry.get('magnetics')
@@ -534,8 +542,8 @@ class TT1Machine:
 
 if __name__ == '__main__':
     # Example usage:
-    shot_num = 1641  # Replace with a real shot number
-    tt1 = TT1Machine(shot=shot_num)
+    shot_num = 3590  # Replace with a real shot number
+    tt1 = TT1Machine(shot=shot_num, run=1003)
     tt1.load_discharge()
     
     time_to_interpolate = 0.35  # Replace with a time of interest
@@ -544,6 +552,9 @@ if __name__ == '__main__':
     print(f"Interpolated data at t={time_to_interpolate}s:")
     print("PF Currents:", interpolated_data['pf_currents'])
     print("Flux Loops:", interpolated_data['flux_loops'])
-    print("B-Probes:", interpolated_data['b_probes'])
+    # print("B-Probes:", interpolated_data['b_probes'])
+
+    print(tt1.tf.time.value)
+    print(tt1.tf.data.value)
 
     tt1.print_coordinates()
