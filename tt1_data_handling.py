@@ -237,7 +237,8 @@ class TT1Machine:
             'pf_currents': [],
             'flux_loops': [],
             'b_field_pol_probes': [],
-            'Ip': []  # plasma current            
+            'Ip': [],  # plasma current            
+            'It': None   # toroidal field coils current
         }
 
         # Check if time_point is valid
@@ -272,6 +273,12 @@ class TT1Machine:
             if ip_data.time.size > 0:
                 f = interp1d(ip_data.time, ip_data.data, bounds_error=False, fill_value="extrapolate")
                 snapshot['Ip'].append(float(f(time_point)))
+        
+        # Interpolate Tf current (It)
+        if self.tf.data.size > 0:
+            f = interp1d(self.tf.time, self.tf.data, bounds_error=False, fill_value="extrapolate")
+            snapshot['It'] = float(f(time_point))
+
 
         return snapshot
 
@@ -558,3 +565,6 @@ if __name__ == '__main__':
     print(tt1.tf.data.value)
 
     tt1.print_coordinates()
+
+    snapshot = tt1.get_snapshot(time_point=243.6/1000.0)
+    print(snapshot['It'])
