@@ -326,7 +326,7 @@ class EFIT:
             -6.88199E-07, -5.59296E-06, -6.88533E-06, -7.66234E-06, 2.92252E-05, 1.2445E-05
         ])
 
-        self.vac_bprobe += calibration_coeff * self.snapshot["It"]
+        self.vac_bprobe += calibration_coeff[self.probe_indices] * self.snapshot["It"]
 
         return self.vac_bprobe
 
