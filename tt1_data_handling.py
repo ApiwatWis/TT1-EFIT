@@ -477,7 +477,7 @@ class TT1Machine:
         return ax
 
 
-    def plot_signals(self, t_left_ms: float = None, t_right_ms: float = None, zoom_time_ms: bool = False):
+    def plot_signals(self, t_left_ms: float = None, t_right_ms: float = None, zoom_time_ms: bool = False, show_plot = True):
         """Plots signals from flux loops, B-probes, plasma current, and PF coils."""
         fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True)
 
@@ -528,11 +528,17 @@ class TT1Machine:
         axes[2].legend(loc='upper left', bbox_to_anchor=(1, 1), frameon=False)
         axes[2].grid(True)
 
-        # 4. Plot PF Coils Current
+        # 4. Plot PF Coils Current and TF Current
+
+        # PF Coils Current
         for coil in self.pf_active.coil:
             if len(coil.current.data) > 0:
                 axes[3].plot(coil.current.time*1000.0, coil.current.data, label=f'{coil.name}')
 
+        # TF Current
+        if len(self.tf.data) > 0:
+            axes[3].plot(self.tf.time*1000.0, self.tf.data, label = "It")
+            
         if t_left_ms is not None and t_right_ms is not None:
             axes[3].axvline(x=t_left_ms, color='grey', linestyle='-', label='t_left' if t_left_ms is not None else "")
             axes[3].axvline(x=t_right_ms, color='grey', linestyle='-', label='t_right' if t_right_ms is not None else "")
@@ -545,7 +551,9 @@ class TT1Machine:
 
         plt.tight_layout()
         plt.suptitle(f'TT-1 Shot {self.shot} Run {self.run} Signals', y=1.02)
-        plt.show()
+        
+        if show_plot:
+            plt.show()
 
 if __name__ == '__main__':
     # Example usage:
