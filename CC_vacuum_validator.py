@@ -15,6 +15,7 @@ color_cycle = ['k', 'r', 'b', 'g', 'c', 'm', 'y']  # black, red, blue, green, cy
 # --- Setup shot parameters ---
 num_loops = 5
 num_bprobe = 12
+num_step = 50 # number of time step points to consider
 
 shot_number, run_number = 3801, 1003
 tt1 = TT1Machine(shot=shot_number, run=run_number)
@@ -24,9 +25,6 @@ bprobe_indices = list(range(0,num_bprobe))
 
 solver = EFIT(tt1, flux_loop_indices=flux_loop_indices, probe_indices=bprobe_indices)
 solver._cal_G_coils_matrix()
-
-# set stepping of plot
-time_series = np.arange(0,500, 10) / 1000.0
 
 # setup path to save results
 save_path = os.path.join("mulfunctionAnalysis0", str(shot_number))
@@ -39,7 +37,36 @@ x_min, x_max = 150, 460
 solver.tt1.plot_signals(show_plot=False)
 plt.savefig(os.path.join(save_path, "rawData"))
 
-# --- Signal Calculation ---
+
+# --- Extract measurement data ---
+
+# extract flux loop measurement data
+flux_meas = {
+    "time": tt1.magnetics.flux_loop[0].measure.time*1000.0
+}
+
+for i in range(num_loops):
+    flux_loop = tt1.magnetics.flux_loop[i].measure
+    if len(flux_loop.data) > 0:
+        flux_meas[str(tt1.magnetics.flux_loop[i].identifier)] = flux_loop.data
+
+df_flux = pd.DataFrame(flux_meas)
+
+# extract bprobe measurement data
+bprobe_meas = {
+    "time": tt1.magnetics.b_field_pol_probe[0].measure.time*1000.0
+}
+
+for i in range(num_bprobe):
+    probe = tt1.magnetics.b_field_pol_probe[i].measure
+    if len(probe.data) > 0:
+        bprobe_meas[str(tt1.magnetics.b_field_pol_probe[i].identifier)] = probe.data
+
+df_bprobe = pd.DataFrame(bprobe_meas)
+
+
+# --- Use experimental time stepping for simulation ---
+time_series = df_bprobe["time"][::(df_bprobe.shape[0] // num_step)] / 1000.0
 
 def calc_signal():
     # dictionary to store result
@@ -69,32 +96,6 @@ def calc_signal():
     return pd.DataFrame(result)
 
 df_calc = calc_signal()
-
-# --- Extract measurement data ---
-
-# extract flux loop measurement data
-flux_meas = {
-    "time": tt1.magnetics.flux_loop[0].measure.time*1000.0
-}
-
-for i in range(num_loops):
-    flux_loop = tt1.magnetics.flux_loop[i].measure
-    if len(flux_loop.data) > 0:
-        flux_meas[str(tt1.magnetics.flux_loop[i].identifier)] = flux_loop.data
-
-df_flux = pd.DataFrame(flux_meas)
-
-# extract bprobe measurement data
-bprobe_meas = {
-    "time": tt1.magnetics.b_field_pol_probe[0].measure.time*1000.0
-}
-
-for i in range(num_bprobe):
-    probe = tt1.magnetics.b_field_pol_probe[i].measure
-    if len(probe.data) > 0:
-        bprobe_meas[str(tt1.magnetics.b_field_pol_probe[i].identifier)] = probe.data
-
-df_bprobe = pd.DataFrame(bprobe_meas)
 
 
 # --- Flux loop validator plots ---
@@ -164,10 +165,64 @@ for i in range(num_bprobe):
 
 
 # Add a single main title for the entire figure
-plt.suptitle(f'Shot {tt1.shot}, Run {tt1.run}: Comparison of Measured and Simulated Flux Loop Signals', fontsize=16)
+plt.suptitle(f'Shot {tt1.shot}, Run {tt1.run}: Comparison of Measured and Simulated Magnetic Signals', fontsize=16)
 
 # Automatically adjust spacing to prevent overlapping labels
 plt.tight_layout()
 plt.subplots_adjust(top=0.96)
 
 plt.savefig(os.path.join(save_path, "tangential_probes"))
+
+
+# --- Calculation of MSE ---
+
+df_flux_trim = df_flux.iloc[::(df_flux.shape[0] // num_step)]
+df_bprobe_trim = df_bprobe.iloc[::(df_flux.shape[0] // num_step)]
+
+fig, ax = plt.subplots(nrows=2, ncols=1, figsize=(8,6))
+
+# flux loops mean residual square
+flux_res = [None] * num_loops
+flux_label = [None] * num_loops
+
+for i in range(num_loops):
+    label = f"flux_loop{i+1}"
+    meas_flux = df_flux_trim.iloc[:, i + 1] # plus 1 to skip time column
+    calc_flux = df_calc[label]
+
+    flux_mean_res2 = np.mean((meas_flux.values - calc_flux.values)**2)
+
+    flux_res[i] = flux_mean_res2
+    flux_label[i] = label
+
+# tangential probes mean residual suqare
+bprobe_res = [None] * num_bprobe
+bprobe_label = [None] * num_bprobe
+
+for i in range(num_bprobe):
+    label = f"GBP{i+1}T"
+    meas_bprobe = df_bprobe_trim[f"gbp{i+1}t"]
+    calc_bprobe = df_calc[label]
+
+    bprobe_mean_res2 = np.mean((meas_bprobe.values - calc_bprobe.values)**2)
+
+    bprobe_res[i] = bprobe_mean_res2
+    bprobe_label[i] = label
+
+# craete bar plots
+ax[0].bar(x=flux_label,height=flux_res)
+ax[1].bar(x=bprobe_label, height=bprobe_res)
+
+ax[0].tick_params(axis='x', labelrotation=45)
+ax[1].tick_params(axis='x', labelrotation=45)
+
+ax[0].set_ylabel("Mean squared residual of \n flux loops")
+ax[1].set_ylabel("Mean squared residual of \n magnetic probes")
+
+ax[0].set_yscale("log")
+ax[1].set_yscale("log")
+
+fig.suptitle(f"Residual comparing simulation and experimental measurement \n {shot_number=}, {run_number=}")
+
+plt.tight_layout()
+plt.savefig(os.path.join(save_path, "residual"))
