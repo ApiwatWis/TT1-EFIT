@@ -72,35 +72,35 @@ def update_params_tester(
     return
 
 if __name__ == "__main__":
-    # # --- test update params of EFIT class ---
+    # --- test update params of EFIT class ---
 
-    # # Magnetic probes
-    # # Compare results from two EFIT obejcts. The first one (control) computes directly with magnetic probes
-    # # [0,3,6,9]. The second one (exp) is switced from [1,4,7,10] to [0,3,6,9]
+    # Magnetic probes
+    # Compare results from two EFIT obejcts. The first one (control) computes directly with magnetic probes
+    # [0,3,6,9]. The second one (exp) is switced from [1,4,7,10] to [0,3,6,9]
 
-    # print("\033[92mTesting update_params in EFIT class (update probe_indices)\033[0m")  
-    # update_params_tester(new_probe_indices=[1,4,7,10],show_plot=False)
+    print("\033[92mTesting update_params in EFIT class (update probe_indices)\033[0m")  
+    update_params_tester(new_probe_indices=[1,4,7,10],show_plot=False)
 
-    # # Flux loops
-    # # Compare results from two EFIT obejcts. The first one (control) computes directly with flux_loop_indices
-    # # slice(None,5). The second one (exp) is switced from slice(2,7) to slice(None,5)
+    # Flux loops
+    # Compare results from two EFIT obejcts. The first one (control) computes directly with flux_loop_indices
+    # slice(None,5). The second one (exp) is switced from slice(2,7) to slice(None,5)
 
-    # print("\033[92mTesting update_params in EFIT class (update flux_loop_indices)\033[0m") 
-    # update_params_tester(flux_loop_indices=slice(2,7),show_plot=False)
+    print("\033[92mTesting update_params in EFIT class (update flux_loop_indices)\033[0m") 
+    update_params_tester(flux_loop_indices=slice(2,7),show_plot=False)
 
-    # # Time change
-    # # Compare results from two EFIT obejcts. The first one (control) computes directly with time
-    # # 340 ms. The second one (exp) is switced from 380 ms to 340 ms.
-    # print("\033[92mTesting update_params in EFIT class (update new_time)\033[0m")
-    # update_params_tester(new_time=380/1000,show_plot=False)
+    # Time change
+    # Compare results from two EFIT obejcts. The first one (control) computes directly with time
+    # 340 ms. The second one (exp) is switced from 380 ms to 340 ms.
+    print("\033[92mTesting update_params in EFIT class (update new_time)\033[0m")
+    update_params_tester(new_time=380/1000,show_plot=False)
 
     
-    # # combine all previous tests
-    # print("\033[92mTesting update_params in EFIT class (update all params)\033[0m")
-    # update_params_tester(new_time=380/1000,new_probe_indices=[1,4,7,10], flux_loop_indices=slice(2,7), show_plot=False)
+    # combine all previous tests
+    print("\033[92mTesting update_params in EFIT class (update all params)\033[0m")
+    update_params_tester(new_time=380/1000,new_probe_indices=[1,4,7,10], flux_loop_indices=slice(2,7), show_plot=False)
 
-    # # --- test calculation of flux loops and tangential magnetic probe signals---
-    # print("\033[92mTesting _calc_vacuum_flux_at_loop and _cal_bprobe in EFIT class (update new_time)\033[0m")
+    # --- test calculation of flux loops and tangential magnetic probe signals---
+    print("\033[92mTesting _calc_vacuum_flux_at_loop and _cal_bprobe in EFIT class (update new_time)\033[0m")
 
     # Set up parameters and classes
     tt1 = TT1Machine(shot=3543, run=1003) # use show without plasma
