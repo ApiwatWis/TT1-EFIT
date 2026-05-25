@@ -608,6 +608,41 @@ class TT1Machine:
         if show_plot:
             plt.show()
 
+    def plot_active_coils(self, t_left_ms:float = None, t_right_ms:float = None, show_plot = False):
+        fig, axes = plt.subplots(nrows=4, ncols=1, sharex=True, figsize=(10,12))
+
+        name_axis_map = {"vf":0, "ohf":1,"hdf":2,"It":3}
+
+        # plotting values
+        for coil in self.pf_active.coil:
+            # get coil name
+            coil_name = str(coil.name)
+
+            # get axis to plot
+            coil_type = ''.join(char for char in coil_name if char.isalpha())
+            ax = axes[name_axis_map[coil_type]]
+
+            ax.plot(coil.current.time * 1000.0, coil.current.data, label=coil_name)
+        
+        axes[-1].plot(self.tf.time*1000.0, self.tf.data, label="tf")
+
+        # set labels and limits lines
+        for ax, title in zip(axes, ("vf", "ohf", "hdf", "tf")):
+            ax.set_ylabel("Electric current [A]")
+            ax.legend(loc='lower left', ncols=2)
+            ax.set_title(title)
+
+            if t_left_ms is not None and t_right_ms is not None:
+                ax.axvline(x=t_left_ms, color='grey', linestyle='--')
+                ax.axvline(x=t_right_ms, color='grey', linestyle='--')
+        
+        fig.suptitle(f"Active coils of shot {self.shot}")
+        axes[-1].set_xlabel("time [ms]")
+
+        if show_plot: plt.show()
+        return fig
+
+
 if __name__ == '__main__':
     # Example usage:
     for shot_num in os.listdir('exp_data'):
@@ -619,8 +654,8 @@ if __name__ == '__main__':
         tt1 = TT1Machine(shot=shot_num, run=1003)
         tt1.load_discharge()
         
-        time_to_interpolate = 0.35  # Replace with a time of interest
-        interpolated_data = tt1.get_snapshot(time_to_interpolate)
+        # time_to_interpolate = 0.35  # Replace with a time of interest
+        # interpolated_data = tt1.get_snapshot(time_to_interpolate)
         
         # print(f"Interpolated data at t={time_to_interpolate}s:")
         # print("PF Currents:", interpolated_data['pf_currents'])
@@ -635,5 +670,7 @@ if __name__ == '__main__':
         # snapshot = tt1.get_snapshot(time_point=243.6/1000.0)
         # print(snapshot['It'])
 
-        tt1.plot_signals()
-                
+        save_path = os.path.join(".","mulfunctionAnalysis0", str(shot_num))
+        fig = tt1.plot_active_coils(show_plot=False)
+        fig.savefig(os.path.join(save_path, "activeCoils"))
+        plt.close()                

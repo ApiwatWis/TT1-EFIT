@@ -17,7 +17,7 @@ num_loops = 5
 num_bprobe = 12
 num_step = 50 # number of time step points to consider
 
-shot_lst = (3482,3488)
+shot_lst = [int(num) for num in os.listdir("./exp_data") if ".txt" not in num]
 
 for shot_number in shot_lst:
     print(f"\033[92mSimulating shot {shot_number}:\033[0m")    
