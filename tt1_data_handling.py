@@ -638,6 +638,7 @@ class TT1Machine:
         
         fig.suptitle(f"Active coils of shot {self.shot}")
         axes[-1].set_xlabel("time [ms]")
+        plt.tight_layout()
 
         if show_plot: plt.show()
         return fig
