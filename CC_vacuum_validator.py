@@ -19,216 +19,326 @@ num_step = 50 # number of time step points to consider
 
 shot_lst = [int(num) for num in os.listdir("./exp_data") if ".txt" not in num]
 
-for shot_number in shot_lst:
-    print(f"\033[92mSimulating shot {shot_number}:\033[0m")    
-    run_number = 1003
-    tt1 = TT1Machine(shot=shot_number, run=run_number)
-
-    flux_loop_indices = list(range(0,num_loops))
-    bprobe_indices = list(range(0,num_bprobe))
-
-    solver = EFIT(tt1, flux_loop_indices=flux_loop_indices, probe_indices=bprobe_indices)
-    solver._cal_G_coils_matrix()
-
-    # setup path to save results
-    save_path = os.path.join("mulfunctionAnalysis0", str(shot_number))
-    os.makedirs(save_path, exist_ok=True)
-
-    # limiting plot parameters
-    x_min, x_max = None, None
-
-    # --- Visualize raw experimental data ---
-    solver.tt1.plot_signals(show_plot=False)
-    plt.savefig(os.path.join(save_path, "rawData"))
-
-
-    # --- Extract measurement data ---
-
-    # extract flux loop measurement data
-    flux_meas = {
-        "time": tt1.magnetics.flux_loop[0].measure.time*1000.0
+def calc_signal(time_series:pd.Series, solver:EFIT):
+    # dictionary to store result
+    result = {
+        **{f"GBP{i}T": [] for i in range(1,12+1)},
+        **{f"flux_loop{i}": [] for i in range(1,5+1)},
     }
 
-    for i in range(num_loops):
-        flux_loop = tt1.magnetics.flux_loop[i].measure
-        if len(flux_loop.data) > 0:
-            flux_meas[str(tt1.magnetics.flux_loop[i].identifier)] = flux_loop.data
+    for time in tqdm(time_series, desc="Simulating signals:"):
+        # update time parmeter of solver
+        solver.update_params(new_time = time)
 
-    df_flux = pd.DataFrame(flux_meas)
+        # calculate signal at tangential probes
+        bprobe_signal = solver._cal_bprboe()
 
-    # extract bprobe measurement data
-    bprobe_meas = {
-        "time": tt1.magnetics.b_field_pol_probe[0].measure.time*1000.0
-    }
+        # calculate signal at flux lops
+        flux_loop_signal = solver._cal_vacuum_flux_at_loop()
 
-    for i in range(num_bprobe):
-        probe = tt1.magnetics.b_field_pol_probe[i].measure
-        if len(probe.data) > 0:
-            bprobe_meas[str(tt1.magnetics.b_field_pol_probe[i].identifier)] = probe.data
+        # record magnetic probe result
+        for i in range(len(bprobe_signal)):
+            result[f"GBP{i+1}T"].append(bprobe_signal[i])
 
-    df_bprobe = pd.DataFrame(bprobe_meas)
+        # record flux loop result
+        for i in range(len(flux_loop_signal)):
+            result[f"flux_loop{i+1}"].append(flux_loop_signal[i])
+
+    return pd.DataFrame({
+        "time": time_series.values,
+        **result
+    })
+
+if __name__ == "__main__":
+    for shot_number in shot_lst:
+        print(f"\033[92mSimulating shot {shot_number}:\033[0m")    
+        run_number = 1003
+        tt1 = TT1Machine(shot=shot_number, run=run_number)
+
+        flux_loop_indices = list(range(0,num_loops))
+        bprobe_indices = list(range(0,num_bprobe))
+
+        solver = EFIT(tt1, flux_loop_indices=flux_loop_indices, probe_indices=bprobe_indices)
+        solver._cal_G_coils_matrix()
+
+        # setup path to save results
+        save_path = os.path.join("mulfunctionAnalysis0", str(shot_number))
+        os.makedirs(save_path, exist_ok=True)
+
+        # limiting plot parameters
+        x_min, x_max = None, None
+
+        # --- Visualize raw experimental data ---
+        solver.tt1.plot_signals(show_plot=False)
+        plt.savefig(os.path.join(save_path, "rawData"))
 
 
-    # --- Use experimental time stepping for simulation ---
-    time_series = df_bprobe["time"][::(df_bprobe.shape[0] // num_step)] / 1000.0
+        # --- Extract measurement data ---
 
-    def calc_signal():
-        # dictionary to store result
-        result = {
-            **{f"GBP{i}T": [] for i in range(1,12+1)},
-            **{f"flux_loop{i}": [] for i in range(1,5+1)},
+        # extract flux loop measurement data
+        flux_meas = {
+            "time": tt1.magnetics.flux_loop[0].measure.time*1000.0
         }
 
-        for row, time in enumerate(tqdm(time_series, desc="Simulating signals:")):
-            # update time parmeter of solver
-            solver.update_params(new_time = time)
+        for i in range(num_loops):
+            flux_loop = tt1.magnetics.flux_loop[i].measure
+            if len(flux_loop.data) > 0:
+                flux_meas[str(tt1.magnetics.flux_loop[i].identifier)] = flux_loop.data
 
-            # calculate signal at tangential probes
-            bprobe_signal = solver._cal_bprboe()
+        df_flux = pd.DataFrame(flux_meas)
 
-            # calculate signal at flux lops
-            flux_loop_signal = solver._cal_vacuum_flux_at_loop()
+        # extract bprobe measurement data
+        bprobe_meas = {
+            "time": tt1.magnetics.b_field_pol_probe[0].measure.time*1000.0
+        }
 
-            # record magnetic probe result
-            for i in range(len(bprobe_signal)):
-                result[f"GBP{i+1}T"].append(bprobe_signal[i])
+        for i in range(num_bprobe):
+            probe = tt1.magnetics.b_field_pol_probe[i].measure
+            if len(probe.data) > 0:
+                bprobe_meas[str(tt1.magnetics.b_field_pol_probe[i].identifier)] = probe.data
 
-            # record flux loop result
-            for i in range(len(flux_loop_signal)):
-                result[f"flux_loop{i+1}"].append(flux_loop_signal[i])
+        df_bprobe = pd.DataFrame(bprobe_meas)
+
+
+        # --- Use experimental time stepping for simulation ---
+        time_series = df_bprobe["time"][::(df_bprobe.shape[0] // num_step)] / 1000.0
+
+        df_calc = calc_signal(time_series, solver)
+
+        # --- Flux loop validator plots ---
+        fig, axes = plt.subplots(nrows=3, ncols=2, figsize=(12,12))
+        axes = axes.flatten()
+
+        for i in range(num_loops):
+            ax = axes[i]
+
+            col = df_flux.columns[i+1] # plus 1 to skip time column
+            meas_data = df_flux[col]
+
+            # plot measurement data
+            ax.plot(
+                df_flux["time"], meas_data, label=f"Measured Flux Loop {i}",
+                color=color_cycle[i % len(color_cycle)]
+                )
             
-        return pd.DataFrame(result)
+            # plot calculated data
+            ax.plot(
+                time_series * 1000.0, df_calc[f"flux_loop{i+1}"], label=f"Sim Flux Loop {i} (with toroidal)", marker = "^",
+                linestyle='--', color=color_cycle[i % len(color_cycle)]
+                )
 
-    df_calc = calc_signal()
+            ax.set_xlim(x_min, x_max)
+            ax.set_xlabel('Time (ms)')
+            ax.set_ylabel('Flux (Weber)')
+            ax.set_title(f'Flux Loop {i}')
+            ax.legend(frameon=False)
+            ax.grid(True)
+
+        axes[5].set_visible(False)
+
+        plt.suptitle(f'Shot {tt1.shot}, Run {tt1.run}: Comparison of Measured and Simulated Flux Loop Signals', fontsize=16)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(save_path, "flux_loops"))
 
 
-    # --- Flux loop validator plots ---
-    fig, axes = plt.subplots(nrows=3, ncols=2, figsize=(12,12))
-    axes = axes.flatten()
+        # --- Magnetic probe validator plots ---
+        fig, axes = plt.subplots(nrows=6, ncols=2, figsize=(12,20))
+        axes = axes.flatten()
 
-    for i in range(num_loops):
-        ax = axes[i]
+        for i in range(num_bprobe):
+            ax = axes[i]
 
-        col = df_flux.columns[i+1] # plus 1 to skip time column
-        meas_data = df_flux[col]
+            col = df_bprobe.columns[i+1]
+            meas_data = df_bprobe[col]
 
-        # plot measurement data
-        ax.plot(
-            df_flux["time"], meas_data, label=f"Measured Flux Loop {i}",
-            color=color_cycle[i % len(color_cycle)]
-            )
+            # plot measurement data
+            ax.plot(
+                df_bprobe["time"], meas_data, label=f"Measured Probe {i}",
+                color=color_cycle[i % len(color_cycle)]
+                )
+            
+            ax.plot(
+                time_series * 1000.0, df_calc[f"GBP{i+1}T"], label=f"Sim Probe {i} (with toroidal)", marker = "^",
+                linestyle='--', color=color_cycle[i % len(color_cycle)]
+                )
+
+            ax.set_xlim(x_min, x_max)
+            ax.set_xlabel('Time (ms)')
+            ax.set_ylabel('Magnetic signal (Tesla)')
+            ax.set_title(f'GBP{i+1}T')
+            ax.legend(frameon=False, loc = "lower left")
+            ax.grid(True)
+
+
+        # Add a single main title for the entire figure
+        plt.suptitle(f'Shot {tt1.shot}, Run {tt1.run}: Comparison of Measured and Simulated Magnetic Signals', fontsize=16)
+
+        # Automatically adjust spacing to prevent overlapping labels
+        plt.tight_layout()
+        plt.subplots_adjust(top=0.96)
+
+        plt.savefig(os.path.join(save_path, "tangential_probes"))
+
+
+        # --- Calculation of MSE ---
+
+        df_flux_trim = df_flux.iloc[::(df_flux.shape[0] // num_step)]
+        df_bprobe_trim = df_bprobe.iloc[::(df_flux.shape[0] // num_step)]
+
+        fig, ax = plt.subplots(nrows=2, ncols=1, figsize=(8,6))
+
+        # flux loops mean residual square
+        flux_res = [None] * num_loops
+        flux_label = [None] * num_loops
+
+        for i in range(num_loops):
+            label = f"flux_loop{i+1}"
+            meas_flux = df_flux_trim.iloc[:, i + 1] # plus 1 to skip time column
+            calc_flux = df_calc[label]
+
+            flux_mean_res2 = np.mean((meas_flux.values - calc_flux.values)**2)
+
+            flux_res[i] = flux_mean_res2
+            flux_label[i] = label
+
+        # tangential probes mean residual suqare
+        bprobe_res = [None] * num_bprobe
+        bprobe_label = [None] * num_bprobe
+
+        for i in range(num_bprobe):
+            label = f"GBP{i+1}T"
+            meas_bprobe = df_bprobe_trim[f"gbp{i+1}t"]
+            calc_bprobe = df_calc[label]
+
+            bprobe_mean_res2 = np.mean((meas_bprobe.values - calc_bprobe.values)**2)
+
+            bprobe_res[i] = bprobe_mean_res2
+            bprobe_label[i] = label
+
+        # craete bar plots
+        ax[0].bar(x=flux_label,height=flux_res)
+        ax[1].bar(x=bprobe_label, height=bprobe_res)
+
+        ax[0].tick_params(axis='x', labelrotation=45)
+        ax[1].tick_params(axis='x', labelrotation=45)
+
+        ax[0].set_ylabel("Mean squared residual of \n flux loops")
+        ax[1].set_ylabel("Mean squared residual of \n magnetic probes")
+
+        ax[0].set_yscale("log")
+        ax[1].set_yscale("log")
+
+        fig.suptitle(f"Residual comparing simulation and experimental measurement \n {shot_number=}, {run_number=}")
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(save_path, "residual"))
+
+        # --- determine contribution of hdf coils ---
+        def match_alphabet(s1:str, s2:str):
+            alpha1 = "".join(char for char in s1 if char.isalpha())
+            alpha2 = "".join(char for char in s2 if char.isalpha())
+
+            return alpha1 == alpha2
+
+        def cal_loop_contribution(time:float, solver:EFIT, coil_type:str):
+            """
+            Calculate the cotribution to the flux loops signal from all coils belonging to 'coil_type'
+            """
+
+            if solver._current_time != time: solver.update_params(new_time=time)
+
+            vac_loops = np.zeros(num_loops)
+            for k, (R_d, Z_d) in enumerate(solver.flux_pos):
+                for pf_i, coil in enumerate(solver.tt1.pf_active.coil):
+
+                    if not match_alphabet(coil_type, str(coil.name)): continue
+
+                    I_s = solver.snapshot['pf_currents'][pf_i]
+                    turns = coil.turns
+
+                    for elem in coil.element:
+                        vac_loops[k] += solver.gm.psi_green(elem.r, elem.z, R_d, Z_d) * turns
+            
+            return vac_loops
+
+        def cal_bprobe_contribution(time:float, solver:EFIT, coil_type:str):
+            """
+            Calculate the cotribution to the bprobe signal from all coils belonging to 'coil_type'
+            """
+
+            if solver._current_time != time: solver.update_params(new_time=time)
+
+            vac_bprobe = np.zeros(len(bprobe_indices))
+            for k, (R_d, Z_d, theta) in enumerate(solver.bprobe_pos):
+                for pf_i, coil in enumerate(solver.tt1.pf_active.coil):
+
+                    if not match_alphabet(coil_type, str(coil.name)): continue
+
+                    I_s = solver.snapshot['pf_currents'][pf_i]
+                    turns = coil.turns
+
+                    for elem in coil.element:
+                        g_br, g_bz = solver.gm.b_field_green(elem.r, elem.z, R_d, Z_d)
+                        b_proj = (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
+                        vac_bprobe[k] += b_proj * I_s * turns
+                
+            return vac_bprobe
         
-        # plot calculated data
-        ax.plot(
-            time_series * 1000.0, df_calc[f"flux_loop{i+1}"], label=f"Sim Flux Loop {i} (with toroidal)", marker = "^",
-            linestyle='--', color=color_cycle[i % len(color_cycle)]
-            )
+        # --- determine contribution of hdf coils ---
+        df_hdf = pd.DataFrame(columns = df_calc.columns)
 
-        ax.set_xlim(x_min, x_max)
-        ax.set_xlabel('Time (ms)')
-        ax.set_ylabel('Flux (Weber)')
-        ax.set_title(f'Flux Loop {i}')
-        ax.legend(frameon=False)
-        ax.grid(True)
+        target_coil_type = "hdf"
 
-    axes[5].set_visible(False)
+        for time in tqdm(df_calc["time"]):
+            loop_signal = cal_loop_contribution(time=time, solver=solver, coil_type=target_coil_type)
+            bprope_signal = cal_bprobe_contribution(time=time, solver=solver, coil_type=target_coil_type)
 
-    plt.suptitle(f'Shot {tt1.shot}, Run {tt1.run}: Comparison of Measured and Simulated Flux Loop Signals', fontsize=16)
+            new_row = np.concatenate([
+                bprope_signal,
+                loop_signal,
+                np.array([time]),
+                ])
 
-    plt.tight_layout()
-    plt.savefig(os.path.join(save_path, "flux_loops"))
+            df_hdf.loc[len(df_hdf)] = new_row
 
+        df_exclude_hdf = df_calc - df_hdf
+        df_exclude_hdf["time"] = df_calc["time"]
 
-    # --- Magnetic probe validator plots ---
-    fig, axes = plt.subplots(nrows=6, ncols=2, figsize=(12,20))
-    axes = axes.flatten()
+        # difference between signal with hdf and without hdf
+        df_diff = (df_calc - df_exclude_hdf)
+        df_diff["time"]= df_calc["time"]
 
-    for i in range(num_bprobe):
-        ax = axes[i]
+        # keep only specific time interval where hdf turns on
+        hdf_current = np.abs(solver.tt1.pf_active.coil[-1].current.data)
+        hdf_time = solver.tt1.pf_active.coil[-1].current.time
 
-        col = df_bprobe.columns[i+1]
-        meas_data = df_bprobe[col]
+        try:
+            start_time = hdf_time[np.where(hdf_current > 2)[0][0]] #use 2 ampere as threshold
+            df_diff = df_diff[df_diff["time"] >= start_time]
 
-        # plot measurement data
-        ax.plot(
-            df_bprobe["time"], meas_data, label=f"Measured Probe {i}",
-            color=color_cycle[i % len(color_cycle)]
-            )
+            fig, ax = plt.subplots(nrows=2, figsize = (10,12))
+
+            probe_columns = [col for col in df_diff.columns if ((col != "time") and "GBP" in col)]
+            loop_columns = [col for col in df_diff.columns if ((col != "time") and "loop" in col)]
+
+            ax[0].violinplot([df_diff[col] for col in probe_columns])
+            ax[0].set_xticks(range(1, len(probe_columns) + 1))
+            ax[0].set_xticklabels(probe_columns, rotation=90)
+            ax[0].set_title("Tangential magnetic probes")
+            ax[0].set_ylabel("Magnetic signal residual [T]")
+
+            ax[1].violinplot([df_diff[col] for col in loop_columns])
+            ax[1].set_xticks(range(1, len(loop_columns) + 1))
+            ax[1].set_xticklabels(loop_columns, rotation=90)
+            ax[1].set_title("Flux loops")
+            ax[1].set_ylabel("Flux residual [Weber]")
+
+            fig.suptitle("Signal comparison with and without HDF coils")
+            plt.tight_layout()
+            fig.savefig(os.path.join(save_path, 'hdfContribution'))
         
-        ax.plot(
-            time_series * 1000.0, df_calc[f"GBP{i+1}T"], label=f"Sim Probe {i} (with toroidal)", marker = "^",
-            linestyle='--', color=color_cycle[i % len(color_cycle)]
-            )
+        except IndexError:
+            print(f"HDF unused in {shot_number=}, skipping to next shot")
 
-        ax.set_xlim(x_min, x_max)
-        ax.set_xlabel('Time (ms)')
-        ax.set_ylabel('Magnetic signal (Tesla)')
-        ax.set_title(f'GBP{i+1}T')
-        ax.legend(frameon=False, loc = "lower left")
-        ax.grid(True)
-
-
-    # Add a single main title for the entire figure
-    plt.suptitle(f'Shot {tt1.shot}, Run {tt1.run}: Comparison of Measured and Simulated Magnetic Signals', fontsize=16)
-
-    # Automatically adjust spacing to prevent overlapping labels
-    plt.tight_layout()
-    plt.subplots_adjust(top=0.96)
-
-    plt.savefig(os.path.join(save_path, "tangential_probes"))
-
-
-    # --- Calculation of MSE ---
-
-    df_flux_trim = df_flux.iloc[::(df_flux.shape[0] // num_step)]
-    df_bprobe_trim = df_bprobe.iloc[::(df_flux.shape[0] // num_step)]
-
-    fig, ax = plt.subplots(nrows=2, ncols=1, figsize=(8,6))
-
-    # flux loops mean residual square
-    flux_res = [None] * num_loops
-    flux_label = [None] * num_loops
-
-    for i in range(num_loops):
-        label = f"flux_loop{i+1}"
-        meas_flux = df_flux_trim.iloc[:, i + 1] # plus 1 to skip time column
-        calc_flux = df_calc[label]
-
-        flux_mean_res2 = np.mean((meas_flux.values - calc_flux.values)**2)
-
-        flux_res[i] = flux_mean_res2
-        flux_label[i] = label
-
-    # tangential probes mean residual suqare
-    bprobe_res = [None] * num_bprobe
-    bprobe_label = [None] * num_bprobe
-
-    for i in range(num_bprobe):
-        label = f"GBP{i+1}T"
-        meas_bprobe = df_bprobe_trim[f"gbp{i+1}t"]
-        calc_bprobe = df_calc[label]
-
-        bprobe_mean_res2 = np.mean((meas_bprobe.values - calc_bprobe.values)**2)
-
-        bprobe_res[i] = bprobe_mean_res2
-        bprobe_label[i] = label
-
-    # craete bar plots
-    ax[0].bar(x=flux_label,height=flux_res)
-    ax[1].bar(x=bprobe_label, height=bprobe_res)
-
-    ax[0].tick_params(axis='x', labelrotation=45)
-    ax[1].tick_params(axis='x', labelrotation=45)
-
-    ax[0].set_ylabel("Mean squared residual of \n flux loops")
-    ax[1].set_ylabel("Mean squared residual of \n magnetic probes")
-
-    ax[0].set_yscale("log")
-    ax[1].set_yscale("log")
-
-    fig.suptitle(f"Residual comparing simulation and experimental measurement \n {shot_number=}, {run_number=}")
-
-    plt.tight_layout()
-    plt.savefig(os.path.join(save_path, "residual"))
-    
-    print(f"\033[92mShot {shot_number} complete. Saving to {save_path}\033[0m")
+        print(f"\033[92mShot {shot_number} complete. Saving to {save_path}\033[0m")

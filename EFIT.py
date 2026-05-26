@@ -320,7 +320,7 @@ class EFIT:
         
         # add effects of toroidal field coil
 
-        #calibration coefficients of GBP1T to GBP12T
+        #calibration coefficients of GBP1T to GBP12T for toroidal field current
         calibration_coeff = np.array([
             1.30033E-07, 2.69785E-06, 4.59026E-06, 7.44631E-06, 7.72376E-06, -2.39202E-06, 
             -6.88199E-07, -5.59296E-06, -6.88533E-06, -7.66234E-06, 2.92252E-05, 1.2445E-05
