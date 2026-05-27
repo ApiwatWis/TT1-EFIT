@@ -238,6 +238,54 @@ class PlasmaModel:
         
         return J_phi
     
+    def _setup_weights(self, flux_measured, bprobe_measured, noise_flux, noise_bprobe, noise_Ip):
+        """
+        Helper functions to setup total weights in parameters optimizaiton
+        """
+        # 1. Setup Weights (1 / sigma)
+
+        w_flux = np.ones(len(flux_measured)) / noise_flux
+        w_bprobe = np.ones(len(bprobe_measured)) / noise_bprobe
+        w_Ip = np.array([1.0 / noise_Ip])
+        w_total = np.concatenate([w_flux, w_bprobe, w_Ip])
+        
+        return w_total
+
+    def _setup_basis_functions(self, psi_n, grid, basis_choice):
+
+        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
+        B1,B2,B3,B4 = [np.zeros_like(grid.R) for _ in range(4)]
+
+        R_in = grid.R[inside_plasma]
+        psi_in = psi_n[inside_plasma]
+
+        # Scale Basis 1 and 2 by 1/mu0 to equalize dimensions
+        B1[inside_plasma] = (R_in / self.mu0) * (1.0 - psi_in)
+        B2[inside_plasma] = (R_in / self.mu0) * (1.0 - psi_in)**2 / self.mu0
+        B3[inside_plasma] = (1.0 / (self.mu0 * R_in)) * (1.0 - psi_in)
+        B4[inside_plasma] = (1.0 / (self.mu0 * R_in)) * (1.0 - psi_in)**2
+
+        if basis_choice == 4: return [B1,B2,B3,B4]
+        elif basis_choice == 2: return [B1, B3] 
+    
+    def _build_A(self,w_total, flux_measured, bprobe_measured, G_flux, G_bprobe, dA, bases, basis_choice):
+        A_matrix = np.zeros((len(w_total), basis_choice))
+        
+        for j, basis in enumerate(bases):
+            row_idx = 0
+            # Flux loop responses
+            for i in range(len(flux_measured)):
+                A_matrix[row_idx, j] = np.sum(G_flux[i] * basis * dA)
+                row_idx += 1
+            # B-probe responses
+            for i in range(len(bprobe_measured)):
+                A_matrix[row_idx, j] = np.sum(G_bprobe[i] * basis * dA)
+                row_idx += 1
+            # Total plasma current constraint
+            A_matrix[row_idx, j] = np.sum(basis * dA)
+        
+        return A_matrix
+
     def optimize_parameters_2nd_order(self, grid, psi_n, exp_Ip, 
                                       flux_measured, bprobe_measured, 
                                       vac_flux, vac_bprobe, 
@@ -263,51 +311,23 @@ class PlasmaModel:
         :return: Dictionary containing the optimized alpha1, alpha2, beta1, beta2
         """
         import numpy as np
-        
+
         # 1. Setup Weights (1 / sigma)
-        w_flux = np.ones(len(flux_measured)) / noise_flux
-        w_bprobe = np.ones(len(bprobe_measured)) / noise_bprobe
-        w_Ip = np.array([1.0 / noise_Ip])
-        w_total = np.concatenate([w_flux, w_bprobe, w_Ip])
+
+        w_total = self._setup_weights(
+            flux_measured, bprobe_measured,
+            noise_flux, noise_bprobe, noise_Ip
+        )
         
         # 2. Setup Basis Functions (Evaluated only inside the plasma)
-        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
-        B1, B2, B3, B4 = [np.zeros_like(grid.R) for _ in range(4)]
-        
-        R_in = grid.R[inside_plasma]
-        psi_in = psi_n[inside_plasma]
-        
-        # Scale Basis 1 and 2 by 1/mu0 to equalize dimensions
-        B1[inside_plasma] = (R_in / self.mu0) * (1.0 - psi_in) 
-        B2[inside_plasma] = (R_in / self.mu0) * (1.0 - psi_in)**2 / self.mu0
-        B3[inside_plasma] = (1.0 / (self.mu0 * R_in)) * (1.0 - psi_in)
-        B4[inside_plasma] = (1.0 / (self.mu0 * R_in)) * (1.0 - psi_in)**2
-        
-        if basis_choice == 4:
-            bases = [B1, B2, B3, B4]
-        elif basis_choice == 2:
-            bases = [B1, B3]  # Only 1st order terms
-        dA = grid.dr * grid.dz
+        bases = self._setup_basis_functions(psi_n, grid, basis_choice)
         
         # 3. Build the Response Matrix (A)
-        if basis_choice == 4:
-            A_matrix = np.zeros((len(w_total), 4))
-        elif basis_choice == 2:
-            A_matrix = np.zeros((len(w_total), 2))
-        
-        
-        for j, basis in enumerate(bases):
-            row_idx = 0
-            # Flux loop responses
-            for i in range(len(flux_measured)):
-                A_matrix[row_idx, j] = np.sum(G_flux[i] * basis * dA)
-                row_idx += 1
-            # B-probe responses
-            for i in range(len(bprobe_measured)):
-                A_matrix[row_idx, j] = np.sum(G_bprobe[i] * basis * dA)
-                row_idx += 1
-            # Total plasma current constraint
-            A_matrix[row_idx, j] = np.sum(basis * dA)
+        dA = grid.dr * grid.dz
+        A_matrix = self._build_A(
+            w_total, flux_measured, bprobe_measured, 
+            G_flux, G_bprobe, dA, bases, basis_choice
+            )
             
         # 4. Prepare the Measurement Vector (b) -> Plasma signal only
         b_flux = np.array(flux_measured) - np.array(vac_flux)
