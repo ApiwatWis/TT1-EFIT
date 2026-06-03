@@ -367,6 +367,19 @@ class EFIT:
         self.J_phi_scaled_init = self.J_phi_scaled
         return self.J_phi_scaled
 
+    def vectorized_J(self, R_center, Z_center, a_minor, grid):
+        # TODO: replace current initialize_scaled_J
+        """
+        Vectorized J calculation
+        """
+        J_phi = np.zeros(shape=(grid.nr, grid.nz))
+
+        r_dist = np.sqrt((grid.R - R_center)**2 + (grid.Z - Z_center)**2)
+        interior_mask = r_dist < a_minor
+
+        J_phi[interior_mask] = 1.0 * (1.0-(r_dist[interior_mask] / a_minor)**2)
+        return J_phi
+
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z, verbose = True):
         self._check_existance(self.snapshot)
