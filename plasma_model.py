@@ -12,6 +12,11 @@ class PlasmaModel:
     def __init__(self, mu0=4*np.pi*1e-7):
         self.mu0 = mu0
 
+        # attributes for debugging
+        self.A = None
+        self.vac_flux = None
+        self.vac_bprobe = None
+
     def calc_normalized_flux(self, psi_total: np.ndarray, psi_axis: float, psi_edge: float) -> np.ndarray:
         """
         Converts the raw flux grid into normalized flux psi_N [0, 1].
@@ -286,6 +291,16 @@ class PlasmaModel:
         
         return A_matrix
 
+    def _subtract_vacuum_signal(self, flux_measured, bprobe_measured, exp_Ip, vac_flux, vac_bprobe):
+        b_flux = np.array(flux_measured) - np.array(vac_flux)
+        b_bprobe = np.array(bprobe_measured) - np.array(vac_bprobe)
+        b_Ip = np.array([exp_Ip])
+        b_vector = np.concatenate([b_flux, b_bprobe, b_Ip])
+
+        self.vac_flux, self.vac_bprobe = vac_flux, vac_bprobe
+
+        return b_vector
+
     def optimize_parameters_2nd_order(self, grid, psi_n, exp_Ip, 
                                       flux_measured, bprobe_measured, 
                                       vac_flux, vac_bprobe, 
@@ -318,9 +333,11 @@ class PlasmaModel:
             flux_measured, bprobe_measured,
             noise_flux, noise_bprobe, noise_Ip
         )
+        self.w_total = w_total
         
         # 2. Setup Basis Functions (Evaluated only inside the plasma)
         bases = self._setup_basis_functions(psi_n, grid, basis_choice)
+        self.bases = bases
         
         # 3. Build the Response Matrix (A)
         dA = grid.dr * grid.dz
@@ -330,10 +347,8 @@ class PlasmaModel:
             )
             
         # 4. Prepare the Measurement Vector (b) -> Plasma signal only
-        b_flux = np.array(flux_measured) - np.array(vac_flux)
-        b_bprobe = np.array(bprobe_measured) - np.array(vac_bprobe)
-        b_Ip = np.array([exp_Ip])
-        b_vector = np.concatenate([b_flux, b_bprobe, b_Ip])
+        b_vector = self._subtract_vacuum_signal(flux_measured, bprobe_measured, exp_Ip, vac_flux, vac_bprobe)
+        self.b_vector = b_vector
         
         # 5. Apply Weights and Solve using SVD
         A_weighted = A_matrix * w_total[:, np.newaxis]
@@ -351,8 +366,10 @@ class PlasmaModel:
             # Solve using the regularized matrices
             U, residuals, rank, singular_values = np.linalg.lstsq(A_reg, b_reg, rcond=None)
 
+            self.A = A_reg
         else:
             U, residuals, rank, singular_values = np.linalg.lstsq(A_weighted, b_weighted, rcond=None)
+            self.A = A_weighted
         
         if basis_choice == 4:
             return {
