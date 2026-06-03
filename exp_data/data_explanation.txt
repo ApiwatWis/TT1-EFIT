@@ -20,3 +20,9 @@ Note:
 3548 - No plasma
 3549 - No plasma
 3550 - No plasma
+
+--- Simulation shots ---
+
+Shot number | R displacement | Z displacement | a_minor change | constant Ip
+============================================================================
+0           |       x        |                |                |      x
