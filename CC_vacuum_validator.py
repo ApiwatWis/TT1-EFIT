@@ -17,7 +17,11 @@ num_loops = 5
 num_bprobe = 12
 num_step = 50 # number of time step points to consider
 
-shot_lst = [int(num) for num in os.listdir("./exp_data") if ".txt" not in num]
+shot_lst = [
+    int(num)
+    for num in os.listdir("./exp_data")
+    if not any(c.isalpha() for c in num)
+]
 
 def calc_signal(time_series:pd.Series, solver:EFIT):
     # dictionary to store result
