@@ -259,7 +259,7 @@ def plot_kinematics(df: pd.DataFrame):
 
     return fig, ax
 
-def plot_flux(df_sim: pd.DataFrame):
+def plot_flux(df_sim: pd.DataFrame, label):
     """
     Create a figure showing the simulated flux loop signals.
 
@@ -291,7 +291,7 @@ def plot_flux(df_sim: pd.DataFrame):
     )
 
     for axis, col in zip(ax, flux_cols):
-        axis.plot(df_sim["time"] * 1000.0, df_sim[col], color = "blue", label = "EFIT")
+        axis.plot(df_sim["time"] * 1000.0, df_sim[col], color = "blue", label = label)
 
         axis.set_title(col)
         axis.set_ylim(flux_ymin, flux_ymax)
@@ -305,7 +305,7 @@ def plot_flux(df_sim: pd.DataFrame):
 
     return fig, ax
 
-def plot_bprobe(df_sim: pd.DataFrame):
+def plot_bprobe(df_sim: pd.DataFrame, label):
     """
     Create a figure showing the simulated magnetic probe signals.
     
@@ -323,7 +323,8 @@ def plot_bprobe(df_sim: pd.DataFrame):
         ax is the 2D array of Axes objects.
     """
 
-    probe_cols = [f"GBP{i}T" for i in range(1, 13)]
+    # probe_cols = [f"GBP{i}T" for i in range(1, 13)]
+    probe_cols = [col for col in df_sim.columns if 'gbp' in col.lower()]
 
     probe_ymin = df_sim[probe_cols].min().min()
     probe_ymax = df_sim[probe_cols].max().max()
@@ -342,7 +343,7 @@ def plot_bprobe(df_sim: pd.DataFrame):
             df_sim["time"] * 1000.0,
             df_sim[col],
             color="blue",
-            label="EFIT"
+            label=label
         )
 
         axis.set_title(col)
