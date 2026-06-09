@@ -117,6 +117,7 @@ class EFIT:
         self.max_iterations: int = 2000
         self.tolerance: float = 1e-4
         self.mixing_fraction: float = 0.2
+        self.basis_choice: int = 2
 
         ### load discharg and derived parameters ###
         tt1.load_discharge()
@@ -434,8 +435,8 @@ class EFIT:
 
             # Optimize plasma parameters (alpha, beta) to minimize the combined error
             # using weighted SVD
-            noise_flux = 10**round(np.log10(np.max(np.abs(exp_flux))))
-            noise_bprobe = 10**round(np.log10(np.max(np.abs(exp_bprobe))))
+            noise_flux = 10**round(np.log10(np.max(np.abs(exp_flux)))) if exp_flux.size else 1
+            noise_bprobe = 10**round(np.log10(np.max(np.abs(exp_bprobe)))) if exp_bprobe.size else 1
             noise_Ip = 10**round(np.log10(np.max(np.abs(exp_Ip)))) 
 
             params, res = self.plasma.optimize_parameters_2nd_order(
@@ -443,7 +444,7 @@ class EFIT:
                 exp_flux, exp_bprobe, 
                 self.vac_loops, self.vac_bprobe, 
                 self.G_flux, self.G_bprobe,
-                noise_flux=noise_flux, noise_bprobe=noise_bprobe, noise_Ip=noise_Ip, basis_choice=2
+                noise_flux=noise_flux, noise_bprobe=noise_bprobe, noise_Ip=noise_Ip, basis_choice=self.basis_choice
             )
 
             # norm of residual
