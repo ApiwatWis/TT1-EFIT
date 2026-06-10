@@ -22,15 +22,17 @@ class PlasmaModel:
         # These forms include the scaling factors required by the
         # analytical solution.
 
-        self.pressure_basis: list = [
+        
+        self.set_basis(
+            pressure_basis=[
             lambda R_in, psi_in: (R_in / self.mu0) * (1 - psi_in),
             # lambda R_in, psi_in: (R_in / self.mu0) * (1 - psi_in)**2,
-        ]
-
-        self.toroidal_basis: list = [
+                ],
+            toroidal_basis=[
             lambda R_in, psi_in: 1 / (self.mu0 * R_in) * (1.0 - psi_in),
             # lambda R_in, psi_in: 1 / (self.mu0 * R_in) * (1.0 - psi_in)**2,
-        ]
+                ]
+        )
         
         # --- debugging attributes ---
         self.A = None
@@ -41,6 +43,18 @@ class PlasmaModel:
 
         self.vac_flux = None
         self.vac_bprobe = None
+
+    def set_basis(self, pressure_basis: list, toroidal_basis: list) -> None:
+        """
+        setup new basis for preesure and toroidal field functions. Also update total basis and respective numbers
+        """
+        self.pressure_basis, self.toroidal_basis = pressure_basis, toroidal_basis
+        self.num_pressure_basis, self.num_toroidal_basis = len(self.pressure_basis), len(self.toroidal_basis)
+
+        self.all_basis = self.pressure_basis + self.toroidal_basis 
+        self.num_basis = self.num_pressure_basis + self.num_toroidal_basis
+        
+        return
 
     def calc_normalized_flux(self, psi_total: np.ndarray, psi_axis: float, psi_edge: float) -> np.ndarray:
         """
@@ -349,16 +363,6 @@ class PlasmaModel:
         :param noise_Ip: Estimated uncertainty for total plasma current [Amperes]
         :return: Dictionary containing the optimized alpha1, alpha2, beta1, beta2
         """
-        import numpy as np
-
-        # region setup basis
-        self.num_pressure_basis, self.num_toroidal_basis = len(self.pressure_basis), len(self.toroidal_basis)
-
-        # list of all basis funcitons
-        self.all_basis = self.pressure_basis + self.toroidal_basis 
-        self.num_basis = self.num_pressure_basis + self.num_toroidal_basis
-        
-        # endregion
 
         # 1. Setup Weights (1 / sigma)
 
