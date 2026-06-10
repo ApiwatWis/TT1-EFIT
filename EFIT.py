@@ -487,15 +487,27 @@ class EFIT:
                 break
             
             if verbose:
-                    # Define a consistent column width
-                    if iteration == 0:
-                        column_width = 12
-                        # Print headers (variable names)
-                        print(f"{'Iteration':<{column_width}} | {'psi_axis':<{column_width}} | {'alpha1':<{column_width}} | {'alpha2':<{column_width}} | {'beta1':<{column_width}} | {'beta2':<{column_width}} | {'delta_psi':<{column_width}}")
-                    
-                    # Print values (removing the inline variable names)
-                    print(f"{f'{iteration:02d}':<5} | {psi_axis:<11.4e} | {opt_alpha1:<10.2e} | {opt_alpha2:<10.2e} | {opt_beta1:<10.2e} | {opt_beta2:<10.2e} | {delta_psi_:<10.4e}")
+                width = 12
 
+                if iteration == 0:
+                    print(" | ".join(
+                        f"{s:<{width}}" for s in (
+                            ["Iteration", "psi_axis"]
+                            + [f"alpha{i+1}" for i in range(self.plasma.num_pressure_basis)]
+                            + [f"beta{i+1}" for i in range(self.plasma.num_toroidal_basis)]
+                            + ["delta_psi"]
+                        )
+                    ))
+
+                print(" | ".join(
+                    f"{s:<{width}}" for s in (
+                        [f"{iteration:02d}", f"{psi_axis:.4e}"]
+                        + [f"{a:.2e}" for a in opt_alpha]
+                        + [f"{b:.2e}" for b in opt_beta]
+                        + [f"{delta_psi_:.4e}"]
+                    )
+                ))
+                
             # Update for next iteration
             self.psi_i_total = (self.mixing_fraction * psi_i_total_new) + ((1.0 - self.mixing_fraction) * self.psi_i_total)
             self.J_phi_scaled = J_phi_new
