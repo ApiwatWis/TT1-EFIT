@@ -82,16 +82,14 @@ class EFIT:
     def __init__(
         self, 
         tt1: TT1Machine,
-        flux_loop_indices: list[int] | slice, 
-        probe_indices: list[int] | slice
         ):
 
         # TT1Machine class storing the experimental data
         self.tt1: TT1Machine = tt1
 
         # Diagnostics parameters
-        self.flux_loop_indices: list[int] | slice = flux_loop_indices
-        self.probe_indices: list[int] | slice = probe_indices
+        self.flux_loop_indices: list[int] | slice = list(range(5))
+        self.probe_indices: list[int] | slice = list(range(12))
 
         # Computational grid
         self.grid: EquilibriumGrid = EquilibriumGrid(
