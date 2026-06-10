@@ -111,13 +111,17 @@ class EFIT:
         self._default_vessel_mask: np.ndarray = np.sqrt((self.grid.R - self.R_center_vessel)**2 + (self.grid.Z - self.Z_center_vessel)**2) <= 0.20
         self.vessel_mask: np.ndarray = self._default_vessel_mask
 
+
+        ### instantiate required classes for calculation ###
+        self.plasma = PlasmaModel()
+        self.gm = GreenMatrixGenerator()
+
         ### EFIT parameters ###
 
         # optmization parameters
         self.max_iterations: int = 2000
         self.tolerance: float = 1e-4
         self.mixing_fraction: float = 0.5
-        self.basis_choice: int = 2
 
         self.noise_flux = lambda exp_flux: 10**round(np.log10(np.max(np.abs(exp_flux)))) if exp_flux.size else 1
         self.noise_bprobe = lambda exp_bprobe: 10**round(np.log10(np.max(np.abs(exp_bprobe)))) if exp_bprobe.size else 1
@@ -128,10 +132,6 @@ class EFIT:
 
         # limiters parameters
         self.lim_inner_surface_r, self.lim_inner_surface_z = tt1.get_inner_limiter_surface(R_center = self.R_center_vessel, Z_center=self.Z_center_vessel)
-
-        ### instantiate required classes for calculation ###
-        self.plasma = PlasmaModel()
-        self.gm = GreenMatrixGenerator()
 
         # calculates or read existing green matrix
         self.G_plasma_matrix = self.plasma.get_plasma_response(self.grid, self.gm)
@@ -445,18 +445,17 @@ class EFIT:
                 exp_flux, exp_bprobe, 
                 self.vac_loops, self.vac_bprobe, 
                 self.G_flux, self.G_bprobe,
-                noise_flux=self.noise_flux(exp_flux), noise_bprobe=self.noise_bprobe(exp_bprobe), noise_Ip=self.noise_Ip(exp_Ip), basis_choice=self.basis_choice
+                noise_flux=self.noise_flux(exp_flux), noise_bprobe=self.noise_bprobe(exp_bprobe), noise_Ip=self.noise_Ip(exp_Ip),
             )
 
             # norm of residual
             res_norm = np.linalg.norm(res)
 
-            opt_alpha1, opt_alpha2 = params['alpha1'], params['alpha2']
-            opt_beta1, opt_beta2 = params['beta1'], params['beta2']
+            opt_alpha = [params[f'alpha{i+1}'] for i in range(self.plasma.num_pressure_basis)]
+            opt_beta = [params[f'beta{i+1}'] for i in range(self.plasma.num_toroidal_basis)]
 
             J_phi_new = self.plasma.calc_current_density_2nd_order(
-                self.grid.R, psi_i_total_norm,
-                **params
+                self.grid.R, psi_i_total_norm, params
             )
             # Scale J_phi BEFORE calculating its flux
             J_phi_new = self.plasma.scale_current_to_measured_Ip(J_phi_new, self.grid.dr, self.grid.dz, exp_Ip)
@@ -473,12 +472,12 @@ class EFIT:
             # store in history
             params = {
                 "psi_axis": psi_axis,
-                "opt_alpha1": opt_alpha1, "opt_alpha2": opt_alpha2,
-                "opt_beta1": opt_beta1, "opt_beta2": opt_beta2,
                 "R_center": macro_quant["R_axis"], "Z_center": macro_quant["Z_axis"],
                 "a_minor": macro_quant["a_minor"],
                 "delta_psi": delta_psi_,
-                "residual": res_norm 
+                "residual": res_norm,
+                **{f'opt_alpha{i+1}': params[f'alpha{i+1}'] for i in range(self.plasma.num_pressure_basis)},
+                **{f'opt_beta{i+1}': params[f'beta{i+1}'] for i in range(self.plasma.num_toroidal_basis)},
             }
             for k, v in params.items(): append_dict_helper(k, v)
             

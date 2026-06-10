@@ -12,7 +12,27 @@ class PlasmaModel:
     def __init__(self, mu0=4*np.pi*1e-7):
         self.mu0 = mu0
 
-        # attributes for debugging
+        # --- Define basis functions ---
+        # Pressure basis functions (yj) should be written as:
+        #     R_in * yj
+        #
+        # Toroidal field basis functions (yj) should be written as:
+        #     1 / (mu0 * R_in) * yj
+        #
+        # These forms include the scaling factors required by the
+        # analytical solution.
+
+        self.pressure_basis: list = [
+            lambda R_in, psi_in: (R_in / self.mu0) * (1 - psi_in),
+            # lambda R_in, psi_in: (R_in / self.mu0) * (1 - psi_in)**2,
+        ]
+
+        self.toroidal_basis: list = [
+            lambda R_in, psi_in: 1 / (self.mu0 * R_in) * (1.0 - psi_in),
+            # lambda R_in, psi_in: 1 / (self.mu0 * R_in) * (1.0 - psi_in)**2,
+        ]
+        
+        # --- debugging attributes ---
         self.A = None
         self.b_vector = None
 
@@ -206,9 +226,7 @@ class PlasmaModel:
         
         return psi_plasma   
     
-    def calc_current_density_2nd_order(self, R_grid: np.ndarray, psi_n: np.ndarray, 
-                                       alpha1: float, alpha2: float, 
-                                       beta1: float, beta2: float) -> np.ndarray:
+    def calc_current_density_2nd_order(self, R_grid: np.ndarray, psi_n: np.ndarray, popt: np.ndarray[float]) -> np.ndarray:
         """
         Calculates J_phi using a 2nd-order zero-edge polynomial profile basis.
         
@@ -218,7 +236,6 @@ class PlasmaModel:
         :param beta1, beta2: 1st and 2nd order poloidal current function coefficients
         :return: 2D array of toroidal current density J_phi
         """
-        import numpy as np
         
         # Create a mask so current is strictly zero outside the plasma
         inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
@@ -230,18 +247,22 @@ class PlasmaModel:
         R_in = R_grid[inside_plasma]
         psi_n_in = psi_n[inside_plasma]
         
-        # Calculate the 1st-order terms: (1 - psi_N)
-        term1_1st = alpha1 * R_in / self.mu0    # divided by mu0 to match beta magnitude
-        term2_1st = beta1 / (self.mu0 * R_in)
-        
-        # Calculate the 2nd-order terms: (1 - psi_N)^2
-        term1_2nd = alpha2 * R_in / self.mu0    # divided by mu0 to match beta magnitude
-        term2_2nd = beta2 / (self.mu0 * R_in)
-        
-        # Assemble the total current density
-        J_phi[inside_plasma] = ((term1_1st + term2_1st) * (1.0 - psi_n_in) + 
-                                (term1_2nd + term2_2nd) * (1.0 - psi_n_in)**2)
-        
+        # --- calculate J_phi ---
+        alpha_arr = [popt[f'alpha{i+1}'] for i in range(self.num_pressure_basis)]
+        beta_arr = [popt[f'beta{i+1}'] for i in range(self.num_toroidal_basis)]
+
+        # effect from pressure function
+        pressure = R_in * np.sum(
+            alpha_arr * np.array([basis(R_in, psi_n_in) for basis in self.pressure_basis])
+        )
+
+        # effect from toroidal field function
+        toroidal = 1 / (self.mu0 * R_in) * np.sum(
+            beta_arr * np.array([basis(R_in, psi_n_in) for basis in self.toroidal_basis])
+        )
+
+        J_phi[inside_plasma] = pressure + toroidal
+
         # Clamp the current density
         # Plasma current should not flow backwards relative to the main Ip
         J_phi = np.clip(J_phi, 0.0, None)
@@ -261,25 +282,24 @@ class PlasmaModel:
         
         return w_total
 
-    def _setup_basis_functions(self, psi_n, grid, basis_choice):
+    def _setup_basis_functions(self, psi_n, grid):
 
         inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
-        B1,B2,B3,B4 = [np.zeros_like(grid.R) for _ in range(4)]
-
+          
         R_in = grid.R[inside_plasma]
         psi_in = psi_n[inside_plasma]
 
-        # Scale Basis 1 and 2 by 1/mu0 to equalize dimensions
-        B1[inside_plasma] = (R_in / self.mu0) * (1.0 - psi_in)
-        B2[inside_plasma] = (R_in / self.mu0) * (1.0 - psi_in)**2 / self.mu0
-        B3[inside_plasma] = (1.0 / (self.mu0 * R_in)) * (1.0 - psi_in)
-        B4[inside_plasma] = (1.0 / (self.mu0 * R_in)) * (1.0 - psi_in)**2
+        B = [
+            np.zeros_like(grid.R) for _ in range(self.num_basis)
+            ]
 
-        if basis_choice == 4: return [B1,B2,B3,B4]
-        elif basis_choice == 2: return [B1, B3] 
+        for i in range(self.num_basis): 
+            B[i][inside_plasma] = self.all_basis[i](R_in, psi_in)
+
+        return B
     
-    def _build_A(self,w_total, flux_measured, bprobe_measured, G_flux, G_bprobe, dA, bases, basis_choice):
-        A_matrix = np.zeros((len(w_total), basis_choice))
+    def _build_A(self,w_total, flux_measured, bprobe_measured, G_flux, G_bprobe, dA, bases):
+        A_matrix = np.zeros((len(w_total), len(self.all_basis)))
         
         for j, basis in enumerate(bases):
             row_idx = 0
@@ -312,7 +332,7 @@ class PlasmaModel:
                                       G_flux, G_bprobe, 
                                       noise_flux=1.0, noise_bprobe=1.0, noise_Ip=1.0, 
                                       option_regularization=False,
-                                      basis_choice=4):
+                                      ):
         """
         Optimizes the 4 free parameters for a 2nd-order profile using weighted least-squares SVD.
         
@@ -332,6 +352,15 @@ class PlasmaModel:
         """
         import numpy as np
 
+        # region setup basis
+        self.num_pressure_basis, self.num_toroidal_basis = len(self.pressure_basis), len(self.toroidal_basis)
+
+        # list of all basis funcitons
+        self.all_basis = self.pressure_basis + self.toroidal_basis 
+        self.num_basis = self.num_pressure_basis + self.num_toroidal_basis
+        
+        # endregion
+
         # 1. Setup Weights (1 / sigma)
 
         w_total = self._setup_weights(
@@ -341,14 +370,14 @@ class PlasmaModel:
         self.w_total = w_total
         
         # 2. Setup Basis Functions (Evaluated only inside the plasma)
-        bases = self._setup_basis_functions(psi_n, grid, basis_choice)
+        bases = self._setup_basis_functions(psi_n, grid)
         self.bases = bases
         
         # 3. Build the Response Matrix (A)
         dA = grid.dr * grid.dz
         A_matrix = self._build_A(
             w_total, flux_measured, bprobe_measured, 
-            G_flux, G_bprobe, dA, bases, basis_choice
+            G_flux, G_bprobe, dA, bases
             )
         self.A = A_matrix
             
@@ -379,20 +408,12 @@ class PlasmaModel:
         else:
             U, residuals, rank, singular_values = np.linalg.lstsq(A_weighted, b_weighted, rcond=None)
         
-        if basis_choice == 4:
-            return {
-                'alpha1': U[0],
-                'alpha2': U[1],
-                'beta1': U[2],
-                'beta2': U[3]
-            }, residuals
-        elif basis_choice == 2:
-            return {
-                'alpha1': U[0],
-                'alpha2': 0.0,
-                'beta1': U[1],
-                'beta2': 0.0
-            }, residuals
+        popt = {
+            **{f'alpha{i+1}': U[i] for i in range(self.num_pressure_basis)},
+            **{f'beta{i+1}': U[i + self.num_pressure_basis] for i in range(self.num_toroidal_basis)}
+        }
+
+        return popt, residuals
 
     def get_macroscopic_parameters(self, grid, psi_total, psi_edge, vessel_mask=None):
         """
