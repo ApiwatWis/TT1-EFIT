@@ -18,7 +18,7 @@ import shutil
 # --- Define simulation parameters ---
 
 # compare simulation to TFM or not
-compare_TFM = True
+compare_TFM = False
 tfm_path = 'tfm_df.csv'
 
 # define shot and run number
@@ -32,9 +32,9 @@ loop_indices = list(range(5))
 time_series = pd.Series(np.linspace(0, 440, 200) / 1000.0)
 
 # define simulation number
-sim_num = 0
+sim_num = 2
 save_path = os.path.join('exp_data', 'sim', str(sim_num))
-os.makedirs(name=save_path, exist_ok=True)
+os.makedirs(name=save_path, exist_ok=False)
 
 # --- Define plasma kinematics ---
 
@@ -48,7 +48,7 @@ R_axis = (
 )
 
 Z_axis = -1 * (
-    0.0 * np.sin(
+    0.1 * np.sin(
         1.5 * np.pi * (time_series)
         / (time_series.iloc[-1])
     )
@@ -434,11 +434,11 @@ if __name__ == "__main__":
     # endregion
 
     # region signal plotting
-    fig_flux, ax_flux = plot_flux(df_sim)
+    fig_flux, ax_flux = plot_flux(df_sim, label='sim')
     fig_flux.savefig(os.path.join(save_path, "fluxSim"))
     plt.close()
 
-    fig_bprobe, ax_bprobe = plot_bprobe(df_sim)
+    fig_bprobe, ax_bprobe = plot_bprobe(df_sim, label='sim')
     fig_bprobe.savefig(os.path.join(save_path, "bprobeSim"))
     plt.close()
     # endregion
@@ -464,7 +464,7 @@ if __name__ == "__main__":
     # region compare GBPT signal
     probe_cols = [f"GBP{i}T" for i in range(1, 13)]
 
-    fig_bprobe, ax_bprobe = plot_bprobe(df_sim)
+    fig_bprobe, ax_bprobe = plot_bprobe(df_sim, label='sim')
     for ax, col in zip(ax_bprobe.flatten(), probe_cols): #assume matching columns name between EFIT and TFM
 
         ax.plot(df_tfm["Time step"]*1000.0, df_tfm[col], color = "red", label = "TFM", ls = "--")
