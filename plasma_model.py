@@ -251,17 +251,16 @@ class PlasmaModel:
         alpha_arr = np.array([popt[f'alpha{i+1}'] for i in range(self.num_pressure_basis)])
         beta_arr = np.array([popt[f'beta{i+1}'] for i in range(self.num_toroidal_basis)])
 
+        computed_pressure_basis = np.array([basis(R_in, psi_n_in) for basis in self.pressure_basis])
+        computed_toroidal_basis = np.array([basis(R_in, psi_n_in) for basis in self.toroidal_basis])
+
         # effect from pressure function (R factor already in basis)
-        pressure = np.sum(
-            alpha_arr * np.array([basis(R_in, psi_n_in) for basis in self.pressure_basis])
-        )
-
+        pressure_effect = np.tensordot(alpha_arr, computed_pressure_basis, axes=(0,0))
         # effect from toroidal field function (1/(mu0*R)) factor alread in basis
-        toroidal = np.sum(
-            beta_arr * np.array([basis(R_in, psi_n_in) for basis in self.toroidal_basis])
-        )
+        toroidal_effect = np.tensordot(beta_arr, computed_toroidal_basis, axes=(0,0))
 
-        J_phi[inside_plasma] = pressure + toroidal
+
+        J_phi[inside_plasma] = pressure_effect + toroidal_effect
 
         # Clamp the current density
         # Plasma current should not flow backwards relative to the main Ip
