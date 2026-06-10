@@ -248,16 +248,16 @@ class PlasmaModel:
         psi_n_in = psi_n[inside_plasma]
         
         # --- calculate J_phi ---
-        alpha_arr = [popt[f'alpha{i+1}'] for i in range(self.num_pressure_basis)]
-        beta_arr = [popt[f'beta{i+1}'] for i in range(self.num_toroidal_basis)]
+        alpha_arr = np.array([popt[f'alpha{i+1}'] for i in range(self.num_pressure_basis)])
+        beta_arr = np.array([popt[f'beta{i+1}'] for i in range(self.num_toroidal_basis)])
 
-        # effect from pressure function
-        pressure = R_in * np.sum(
+        # effect from pressure function (R factor already in basis)
+        pressure = np.sum(
             alpha_arr * np.array([basis(R_in, psi_n_in) for basis in self.pressure_basis])
         )
 
-        # effect from toroidal field function
-        toroidal = 1 / (self.mu0 * R_in) * np.sum(
+        # effect from toroidal field function (1/(mu0*R)) factor alread in basis
+        toroidal = np.sum(
             beta_arr * np.array([basis(R_in, psi_n_in) for basis in self.toroidal_basis])
         )
 
@@ -299,7 +299,7 @@ class PlasmaModel:
         return B
     
     def _build_A(self,w_total, flux_measured, bprobe_measured, G_flux, G_bprobe, dA, bases):
-        A_matrix = np.zeros((len(w_total), len(self.all_basis)))
+        A_matrix = np.zeros((len(w_total), self.num_basis))
         
         for j, basis in enumerate(bases):
             row_idx = 0
