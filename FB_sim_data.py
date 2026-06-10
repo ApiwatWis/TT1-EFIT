@@ -15,52 +15,6 @@ from datetime import datetime
 from pathlib import Path
 import shutil
 
-# --- Define simulation parameters ---
-
-# compare simulation to TFM or not
-compare_TFM = False
-tfm_path = 'tfm_df.csv'
-
-# define shot and run number
-shot_number, run_number = 1641, 1003
-
-# defined indices of tangential probe and flux loop  to use
-bprobe_indices = list(range(12))
-loop_indices = list(range(5))
-
-# deine discrete time points to do simulation (in seconds)
-time_series = pd.Series(np.linspace(0, 440, 200) / 1000.0)
-
-# define simulation number
-sim_num = 2
-save_path = os.path.join('exp_data', 'sim', str(sim_num))
-os.makedirs(name=save_path, exist_ok=False)
-
-# --- Define plasma kinematics ---
-
-Ip = np.ones_like(time_series) * 100000.0
-
-R_axis = (
-    0.1* np.sin(
-        2 * np.pi * (time_series)
-        / (time_series.iloc[-1])
-    ) + 0.65
-)
-
-Z_axis = -1 * (
-    0.1 * np.sin(
-        1.5 * np.pi * (time_series)
-        / (time_series.iloc[-1])
-    )
-)
-
-a_minor = np.ones_like(time_series) * 0.12
-
-# combine kinematics data into dataframe
-df_params = pd.DataFrame(data={
-    "time": time_series, "R0": R_axis, "Z0":Z_axis, "a_minor":a_minor, "Ip": Ip
-})
-
 # --- Define computation function ---
 def simulate_signal(
     solver: EFIT,
@@ -534,3 +488,51 @@ if __name__ == "__main__":
     # endregion
 
     # endregion
+
+if __name__ == '__main__':
+
+    # --- Define simulation parameters ---
+
+    # compare simulation to TFM or not
+    compare_TFM = False
+    tfm_path = 'tfm_df.csv'
+
+    # define shot and run number
+    shot_number, run_number = 1641, 1003
+
+    # defined indices of tangential probe and flux loop  to use
+    bprobe_indices = list(range(12))
+    loop_indices = list(range(5))
+
+    # deine discrete time points to do simulation (in seconds)
+    time_series = pd.Series(np.linspace(0, 440, 200) / 1000.0)
+
+    # define simulation number
+    sim_num = 2
+    save_path = os.path.join('exp_data', 'sim', str(sim_num))
+    os.makedirs(name=save_path, exist_ok=False)
+
+    # --- Define plasma kinematics ---
+
+    Ip = np.ones_like(time_series) * 100000.0
+
+    R_axis = (
+        0.1* np.sin(
+            2 * np.pi * (time_series)
+            / (time_series.iloc[-1])
+        ) + 0.65
+    )
+
+    Z_axis = -1 * (
+        0.1 * np.sin(
+            1.5 * np.pi * (time_series)
+            / (time_series.iloc[-1])
+        )
+    )
+
+    a_minor = np.ones_like(time_series) * 0.12
+
+    # combine kinematics data into dataframe
+    df_params = pd.DataFrame(data={
+        "time": time_series, "R0": R_axis, "Z0":Z_axis, "a_minor":a_minor, "Ip": Ip
+    })
