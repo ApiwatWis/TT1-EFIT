@@ -288,6 +288,10 @@ class PlasmaModel:
         """
         # 1. Setup Weights (1 / sigma)
 
+        assert noise_flux.shape == flux_measured.shape, 'Unmatching shape between noise)flux and flux_measured'
+        assert noise_bprobe.shape == bprobe_measured.shape, 'Unmatching shape between noise _bprobe and bprobe_measured'
+        assert isinstance(noise_Ip, float) or isinstance(noise_Ip, int), 'Ip must be float'
+
         w_flux = np.ones(len(flux_measured)) / noise_flux
         w_bprobe = np.ones(len(bprobe_measured)) / noise_bprobe
         w_Ip = np.array([1.0 / noise_Ip])

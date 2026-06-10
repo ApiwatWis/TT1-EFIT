@@ -123,9 +123,23 @@ class EFIT:
         self.tolerance: float = 1e-4
         self.mixing_fraction: float = 0.5
 
-        self.noise_flux = lambda exp_flux: 10**round(np.log10(np.max(np.abs(exp_flux)))) if exp_flux.size else 1
-        self.noise_bprobe = lambda exp_bprobe: 10**round(np.log10(np.max(np.abs(exp_bprobe)))) if exp_bprobe.size else 1
-        self.noise_Ip = lambda exp_Ip: 10**round(np.log10(np.max(np.abs(exp_Ip))))
+        self.noise_flux = lambda exp_flux: (
+            np.ones_like(np.asarray(exp_flux))
+            * 10**round(np.log10(np.max(np.abs(exp_flux))))
+            if np.asarray(exp_flux).size
+            else np.ones_like(np.asarray(exp_flux))
+        )
+
+        self.noise_bprobe = lambda exp_bprobe: (
+            np.ones_like(np.asarray(exp_bprobe))
+            * 10**round(np.log10(np.max(np.abs(exp_bprobe))))
+            if np.asarray(exp_bprobe).size
+            else np.ones_like(np.asarray(exp_bprobe))
+        )
+
+        self.noise_Ip = lambda exp_Ip: (
+            10**round(np.log10(np.max(np.abs(exp_Ip))))
+        )
 
         ### load discharg and derived parameters ###
         tt1.load_discharge()
