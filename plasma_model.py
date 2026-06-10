@@ -14,6 +14,11 @@ class PlasmaModel:
 
         # attributes for debugging
         self.A = None
+        self.b_vector = None
+
+        self.A_weighted = None
+        self.b_weighted = None
+
         self.vac_flux = None
         self.vac_bprobe = None
 
@@ -345,6 +350,7 @@ class PlasmaModel:
             w_total, flux_measured, bprobe_measured, 
             G_flux, G_bprobe, dA, bases, basis_choice
             )
+        self.A = A_matrix
             
         # 4. Prepare the Measurement Vector (b) -> Plasma signal only
         b_vector = self._subtract_vacuum_signal(flux_measured, bprobe_measured, exp_Ip, vac_flux, vac_bprobe)
@@ -353,6 +359,8 @@ class PlasmaModel:
         # 5. Apply Weights and Solve using SVD
         A_weighted = A_matrix * w_total[:, np.newaxis]
         b_weighted = b_vector * w_total
+        self.A_weighted = A_weighted
+        self.b_weighted = b_weighted
         
         if option_regularization:
             # Tikhonov Regularization (Ridge Penalty) to prevent overfitting and improve stability
@@ -366,10 +374,10 @@ class PlasmaModel:
             # Solve using the regularized matrices
             U, residuals, rank, singular_values = np.linalg.lstsq(A_reg, b_reg, rcond=None)
 
-            self.A = A_reg
+            self.A_weighted = A_reg
+            self.b_weighted = b_reg
         else:
             U, residuals, rank, singular_values = np.linalg.lstsq(A_weighted, b_weighted, rcond=None)
-            self.A = A_weighted
         
         if basis_choice == 4:
             return {
