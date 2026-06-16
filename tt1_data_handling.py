@@ -51,7 +51,7 @@ class MagneticsIDS:
     """IMAS-compliant data structure for magnetics data."""
     flux_loop: list[FluxLoop] = field(default_factory=list)
     b_field_pol_probe: list[BProbe] = field(default_factory=list)
-    b_field_phi_probe: list[BProbe] = field(default_factory=list)
+    b_field_tor_probe: list[BProbe] = field(default_factory=list)
     ip: list[SensorData] = field(default_factory=list)
 
 @dataclass
@@ -184,7 +184,7 @@ class TT1Machine:
                 )
 
                 if i < 12: self.magnetics.b_field_pol_probe.append(b_probe)
-                else: self.magnetics.b_field_phi_probe.append(b_probe)
+                else: self.magnetics.b_field_tor_probe.append(b_probe)
 
             # Fetch plasma current (IP)
             for i in range(2):
@@ -275,7 +275,7 @@ class TT1Machine:
                 snapshot['b_field_pol_probes'].append(float(f(time_point)))
 
         # Interpolate Phi B-probe data
-        for bp in self.magnetics.b_field_phi_probe:
+        for bp in self.magnetics.b_field_tor_probe:
             if bp.measure.time.size > 0:
                 f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
                 snapshot['b_field_phi_probes'].append(float(f(time_point)))
@@ -392,7 +392,7 @@ class TT1Machine:
             print(f"B-Probe: {bp.identifier} -> R: {bp.position.r:.4f}, Z: {bp.position.z:.4f}")
 
         print("\n--- Phi Magnetic Probes (GBPN B-Probes) ---")
-        for bp in self.magnetics.b_field_phi_probe:
+        for bp in self.magnetics.b_field_tor_probe:
             print(f"B-Probe: {bp.identifier} -> R: {bp.position.r:.4f}, Z: {bp.position.z:.4f}")
 
     def plot_geometry(self, ax=None, show_legend=True):
@@ -551,17 +551,17 @@ class TT1Machine:
         # --------------------------------------------------
         # 3. Plot B-field Phi Probes (GBP1N to GBP12N)
         # --------------------------------------------------
-        n_bprobe = min(12, len(self.magnetics.b_field_phi_probe))
+        n_bprobe = min(12, len(self.magnetics.b_field_tor_probe))
         bprobe_colors = plt.get_cmap("tab20")(np.linspace(0, 1, n_bprobe))
 
         for i in range(n_bprobe):
-            probe = self.magnetics.b_field_phi_probe[i].measure
+            probe = self.magnetics.b_field_tor_probe[i].measure
             if len(probe.data) > 0:
                 axes[2].plot(
                     probe.time * 1000.0,
                     probe.data,
                     color=bprobe_colors[i],
-                    label=self.magnetics.b_field_phi_probe[i].identifier
+                    label=self.magnetics.b_field_tor_probe[i].identifier
                 )
 
         if t_left_ms is not None and t_right_ms is not None and zoom_time_ms:
