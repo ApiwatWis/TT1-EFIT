@@ -254,6 +254,7 @@ class TT1Machine:
             'pf_currents': [],
             'flux_loops': [],
             'b_field_pol_probes': [],
+            'b_field_phi_probes': [],
             'Ip': [],  # plasma current            
             'It': None   # toroidal field coils current
         }
@@ -279,11 +280,17 @@ class TT1Machine:
                 f = interp1d(fl.measure.time, fl.measure.data, bounds_error=False, fill_value="extrapolate")
                 snapshot['flux_loops'].append(float(f(time_point)))
 
-        # Interpolate B-probe data
+        # Interpolate Poloidal B-probe data
         for bp in self.magnetics.b_field_pol_probe:
             if bp.measure.time.size > 0:
                 f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
                 snapshot['b_field_pol_probes'].append(float(f(time_point)))
+
+        # Interpolate Phi B-probe data
+        for bp in self.magnetics.b_field_phi_probe:
+            if bp.measure.time.size > 0:
+                f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
+                snapshot['b_field_phi_probes'].append(float(f(time_point)))
 
         # Interpolate Plasma Current (Ip)
         for ip_data in self.magnetics.ip:
@@ -670,13 +677,8 @@ if __name__ == '__main__':
         tt1 = TT1Machine(shot=shot_num, run=1003)
         tt1.load_discharge()
 
-        probe = tt1.magnetics.b_field_phi_probe[0]
-
-        time = probe.measure.time
-        data = probe.measure.data
-
-        plt.plot(time, data) 
-        plt.show()       
+        snapshot = tt1.get_snapshot(time_point=0.05)
+        print(snapshot['b_field_phi_probes'])
         # time_to_interpolate = 0.35  # Replace with a time of interest
         # interpolated_data = tt1.get_snapshot(time_to_interpolate)
         
