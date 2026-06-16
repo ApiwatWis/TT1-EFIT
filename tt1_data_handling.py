@@ -51,6 +51,7 @@ class MagneticsIDS:
     """IMAS-compliant data structure for magnetics data."""
     flux_loop: list[FluxLoop] = field(default_factory=list)
     b_field_pol_probe: list[BProbe] = field(default_factory=list)
+    b_field_phi_probe: list[BProbe] = field(default_factory=list)
     ip: list[SensorData] = field(default_factory=list)
 
 @dataclass
@@ -180,6 +181,22 @@ class TT1Machine:
                     )
                 )
                 self.magnetics.b_field_pol_probe.append(b_probe)
+
+            for i, bp_data in enumerate(magnetics_ids.b_field_phi_probe):
+                b_probe = BProbe(
+                    identifier=getattr(bp_data, 'name', f"GBP{i+1}N"),
+                    position=SensorGeometry(
+                        r=float(bp_data.position.r),
+                        z=float(bp_data.position.z),
+                        angle_pol=float(getattr(bp_data, 'poloidal_angle', None)),   
+                        angle_tor=float(getattr(bp_data, 'toroidal_angle', None))    
+                    ),
+                    measure=SensorData(
+                        time=bp_data.field.time,
+                        data=bp_data.field.data
+                    )
+                )
+                self.magnetics.b_field_phi_probe.append(b_probe)
 
             # Fetch plasma current (IP)
             for i in range(2):
@@ -646,15 +663,20 @@ class TT1Machine:
 
 if __name__ == '__main__':
     # Example usage:
-    for shot_num in os.listdir('exp_data'):
-        if ".txt" in shot_num: continue
-        print()
-        print(shot_num)
-        print()
+    # for shot_num in os.listdir('exp_data'):
+    for shot_num in [1641]:
+        # if ".txt" in shot_num: continue
 
         tt1 = TT1Machine(shot=shot_num, run=1003)
         tt1.load_discharge()
-        
+
+        probe = tt1.magnetics.b_field_phi_probe[0]
+
+        time = probe.measure.time
+        data = probe.measure.data
+
+        plt.plot(time, data) 
+        plt.show()       
         # time_to_interpolate = 0.35  # Replace with a time of interest
         # interpolated_data = tt1.get_snapshot(time_to_interpolate)
         
@@ -671,7 +693,7 @@ if __name__ == '__main__':
         # snapshot = tt1.get_snapshot(time_point=243.6/1000.0)
         # print(snapshot['It'])
 
-        save_path = os.path.join(".","mulfunctionAnalysis0", str(shot_num))
-        fig = tt1.plot_active_coils(show_plot=False)
-        fig.savefig(os.path.join(save_path, "activeCoils"))
-        plt.close()                
+        # save_path = os.path.join(".","mulfunctionAnalysis0", str(shot_num))
+        # fig = tt1.plot_active_coils(show_plot=False)
+        # fig.savefig(os.path.join(save_path, "activeCoils"))
+        # plt.close()                
