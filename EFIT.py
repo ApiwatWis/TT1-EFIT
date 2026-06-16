@@ -474,6 +474,10 @@ class EFIT:
 
             psi_plasma_new = self.plasma.calc_plasma_flux_fast(self.grid, J_phi_new, self.G_plasma_matrix)
             psi_i_total_new = psi_coils + psi_plasma_new
+                
+            # Update for next iteration
+            self.psi_i_total = (self.mixing_fraction * psi_i_total_new) + ((1.0 - self.mixing_fraction) * self.psi_i_total)
+            self.J_phi_scaled = J_phi_new
 
             # Extract macroscopic parameters for monitoring
             macro_quant = self.plasma.get_macroscopic_parameters(self.grid, psi_i_total_new, psi_edge)
@@ -497,7 +501,8 @@ class EFIT:
                 if verbose:
                     print(f"Convergence achieved at iteration {iteration} with delta_psi {delta_psi_:.4e}")
                 break
-            
+
+                
             if verbose:
                 width = 12
 
@@ -519,10 +524,6 @@ class EFIT:
                         + [f"{delta_psi_:.4e}"]
                     )
                 ))
-                
-            # Update for next iteration
-            self.psi_i_total = (self.mixing_fraction * psi_i_total_new) + ((1.0 - self.mixing_fraction) * self.psi_i_total)
-            self.J_phi_scaled = J_phi_new
 
         # add iterations to history dict
         history_dict["iteration"] = np.arange(0, iteration+1, 1)
