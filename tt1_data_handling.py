@@ -399,8 +399,12 @@ class TT1Machine:
             for i, pos in enumerate(fl.position):
                 print(f"Flux Loop: {fl.identifier}, Position: {i} -> R: {pos.r:.4f}, Z: {pos.z:.4f}")
 
-        print("\n--- Magnetic Probes (B-Probes) ---")
+        print("\n--- Poloidal Magnetic Probes (GBPT B-Probes) ---")
         for bp in self.magnetics.b_field_pol_probe:
+            print(f"B-Probe: {bp.identifier} -> R: {bp.position.r:.4f}, Z: {bp.position.z:.4f}")
+
+        print("\n--- Phi Magnetic Probes (GBPN B-Probes) ---")
+        for bp in self.magnetics.b_field_phi_probe:
             print(f"B-Probe: {bp.identifier} -> R: {bp.position.r:.4f}, Z: {bp.position.z:.4f}")
 
     def plot_geometry(self, ax=None, show_legend=True):
@@ -505,7 +509,7 @@ class TT1Machine:
                  zoom_time_ms: bool = False, show_plot=True):
         """Plots signals from flux loops, B-probes, plasma current, and PF coils."""
         
-        fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True)
+        fig, axes = plt.subplots(5, 1, figsize=(10, 12), sharex=True)
 
         # --------------------------------------------------
         # 1. Plot Flux loops (F0 to F4)
@@ -557,14 +561,39 @@ class TT1Machine:
         axes[1].grid(True)
 
         # --------------------------------------------------
-        # 3. Plot Plasma Current (IP1 and IP2)
+        # 3. Plot B-field Phi Probes (GBP1N to GBP12N)
+        # --------------------------------------------------
+        n_bprobe = min(12, len(self.magnetics.b_field_phi_probe))
+        bprobe_colors = plt.get_cmap("tab20")(np.linspace(0, 1, n_bprobe))
+
+        for i in range(n_bprobe):
+            probe = self.magnetics.b_field_phi_probe[i].measure
+            if len(probe.data) > 0:
+                axes[2].plot(
+                    probe.time * 1000.0,
+                    probe.data,
+                    color=bprobe_colors[i],
+                    label=self.magnetics.b_field_phi_probe[i].identifier
+                )
+
+        if t_left_ms is not None and t_right_ms is not None and zoom_time_ms:
+            axes[2].set_xlim(t_left_ms, t_right_ms)
+
+        axes[2].set_ylabel('Magnetic Field [T]')
+        axes[2].set_title('Toroidal B-field Probes')
+        axes[2].legend(loc='upper left', bbox_to_anchor=(1, 1),
+                    frameon=False, ncols=2)
+        axes[2].grid(True)
+
+        # --------------------------------------------------
+        # 4. Plot Plasma Current (IP1 and IP2)
         # --------------------------------------------------
         n_ip = len(self.magnetics.ip)
         ip_colors = plt.get_cmap("tab10")(np.linspace(0, 1, n_ip))
 
         for i, ip_data in enumerate(self.magnetics.ip):
             if len(ip_data.data) > 0:
-                axes[2].plot(
+                axes[3].plot(
                     ip_data.time * 1000.0,
                     ip_data.data,
                     color=ip_colors[i],
@@ -572,21 +601,21 @@ class TT1Machine:
                 )
 
         if t_left_ms is not None and t_right_ms is not None and zoom_time_ms:
-            axes[2].set_xlim(t_left_ms, t_right_ms)
+            axes[3].set_xlim(t_left_ms, t_right_ms)
 
         if t_left_ms is not None and t_right_ms is not None:
-            axes[2].axvline(x=t_left_ms, color='grey', linestyle='-',
+            axes[3].axvline(x=t_left_ms, color='grey', linestyle='-',
                             label='t_left')
-            axes[2].axvline(x=t_right_ms, color='grey', linestyle='-',
+            axes[3].axvline(x=t_right_ms, color='grey', linestyle='-',
                             label='t_right')
 
-        axes[2].set_ylabel('Current [A]')
-        axes[2].set_title('Plasma Current (IP)')
-        axes[2].legend(loc='upper left', bbox_to_anchor=(1, 1), frameon=False)
-        axes[2].grid(True)
+        axes[3].set_ylabel('Current [A]')
+        axes[3].set_title('Plasma Current (IP)')
+        axes[3].legend(loc='upper left', bbox_to_anchor=(1, 1), frameon=False)
+        axes[3].grid(True)
 
         # --------------------------------------------------
-        # 4. Plot PF Coils Current and TF Current
+        # 5. Plot PF Coils Current and TF Current
         # --------------------------------------------------
         n_pf = len(self.pf_active.coil) + (1 if len(self.tf.data) > 0 else 0)
         pf_colors = plt.get_cmap("tab20")(np.linspace(0, 1, n_pf))
@@ -595,7 +624,7 @@ class TT1Machine:
         color_idx = 0
         for coil in self.pf_active.coil:
             if len(coil.current.data) > 0:
-                axes[3].plot(
+                axes[4].plot(
                     coil.current.time * 1000.0,
                     coil.current.data,
                     color=pf_colors[color_idx],
@@ -605,7 +634,7 @@ class TT1Machine:
 
         # TF Current
         if len(self.tf.data) > 0:
-            axes[3].plot(
+            axes[4].plot(
                 self.tf.time * 1000.0,
                 self.tf.data,
                 color=pf_colors[color_idx],
@@ -613,17 +642,17 @@ class TT1Machine:
             )
 
         if t_left_ms is not None and t_right_ms is not None:
-            axes[3].axvline(x=t_left_ms, color='grey', linestyle='-',
+            axes[4].axvline(x=t_left_ms, color='grey', linestyle='-',
                             label='t_left')
-            axes[3].axvline(x=t_right_ms, color='grey', linestyle='-',
+            axes[4].axvline(x=t_right_ms, color='grey', linestyle='-',
                             label='t_right')
 
-        axes[3].set_xlabel('Time [ms]')
-        axes[3].set_ylabel('Current [A]')
-        axes[3].set_title('PF Coils Current')
-        axes[3].legend(loc='upper left', bbox_to_anchor=(1, 1),
+        axes[4].set_xlabel('Time [ms]')
+        axes[4].set_ylabel('Current [A]')
+        axes[4].set_title('PF Coils Current')
+        axes[4].legend(loc='upper left', bbox_to_anchor=(1, 1),
                     frameon=False, ncols=2)
-        axes[3].grid(True)
+        axes[4].grid(True)
 
         fig.suptitle(f'TT-1 Shot {self.shot} Run {self.run} Signals')
 
@@ -677,8 +706,9 @@ if __name__ == '__main__':
         tt1 = TT1Machine(shot=shot_num, run=1003)
         tt1.load_discharge()
 
-        snapshot = tt1.get_snapshot(time_point=0.05)
-        print(snapshot['b_field_phi_probes'])
+        # tt1.print_coordinates()
+
+        tt1.plot_signals()
         # time_to_interpolate = 0.35  # Replace with a time of interest
         # interpolated_data = tt1.get_snapshot(time_to_interpolate)
         
