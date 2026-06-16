@@ -55,6 +55,8 @@ def calc_signal(time_series:pd.Series, solver:EFIT):
 
 if __name__ == "__main__":
     for shot_number in shot_lst:
+        # region setup
+
         print(f"\033[92mSimulating shot {shot_number}:\033[0m")    
         run_number = 1003
         tt1 = TT1Machine(shot=shot_number, run=run_number)
@@ -62,7 +64,7 @@ if __name__ == "__main__":
         flux_loop_indices = list(range(0,num_loops))
         bprobe_indices = list(range(0,num_bprobe))
 
-        solver = EFIT(tt1, flux_loop_indices=flux_loop_indices, probe_indices=bprobe_indices)
+        solver = EFIT(tt1)
         solver._cal_G_coils_matrix()
 
         # setup path to save results
@@ -72,12 +74,14 @@ if __name__ == "__main__":
         # limiting plot parameters
         x_min, x_max = None, None
 
-        # --- Visualize raw experimental data ---
+        # endregion
+
+        # region --- Visualize raw experimental data ---
         solver.tt1.plot_signals(show_plot=False)
         plt.savefig(os.path.join(save_path, "rawData"))
+        # endregion
 
-
-        # --- Extract measurement data ---
+        # region --- Extract measurement data ---
 
         # extract flux loop measurement data
         flux_meas = {
@@ -102,14 +106,14 @@ if __name__ == "__main__":
                 bprobe_meas[str(tt1.magnetics.b_field_pol_probe[i].identifier)] = probe.data
 
         df_bprobe = pd.DataFrame(bprobe_meas)
-
+        # endregion
 
         # --- Use experimental time stepping for simulation ---
         time_series = df_bprobe["time"][::(df_bprobe.shape[0] // num_step)] / 1000.0
 
         df_calc = calc_signal(time_series, solver)
 
-        # --- Flux loop validator plots ---
+        # region --- Flux loop validator plots ---
         fig, axes = plt.subplots(nrows=3, ncols=2, figsize=(12,12))
         axes = axes.flatten()
 
@@ -144,9 +148,9 @@ if __name__ == "__main__":
 
         plt.tight_layout()
         plt.savefig(os.path.join(save_path, "flux_loops"))
+        # endregion
 
-
-        # --- Magnetic probe validator plots ---
+        # region --- Magnetic probe validator plots ---
         fig, axes = plt.subplots(nrows=6, ncols=2, figsize=(12,20))
         axes = axes.flatten()
 
@@ -182,10 +186,52 @@ if __name__ == "__main__":
         plt.tight_layout()
         plt.subplots_adjust(top=0.96)
 
-        plt.savefig(os.path.join(save_path, "tangential_probes"))
+        plt.savefig(os.path.join(save_path, "poloidal_signal"))
+        # endregion
+
+        # region --- Magnetic probe validator plots ---
+        fig, axes = plt.subplots(nrows=6, ncols=2, figsize=(12,20))
+        axes = axes.flatten()
+
+        for i in range(num_bprobe):
+            ax = axes[i]
+
+            col = df_bprobe.columns[i+1]
+
+            # plot measurement data
+            ax.plot(
+                tt1.magnetics.b_field_tor_probe[i].measure.time * 1000.0,
+                tt1.magnetics.b_field_tor_probe[i].measure.data, 
+                label=f"Measured Probe {i}",
+                color=color_cycle[i % len(color_cycle)]
+                )
+            
+            ax.plot(
+                time_series * 1000.0,
+                df_calc[f"GBP{i+1}T"], 
+                label=f"Sim Probe {i} (with toroidal)", marker = "^",
+                linestyle='--', color=color_cycle[i % len(color_cycle)]
+                )
+
+            ax.set_xlim(x_min, x_max)
+            ax.set_xlabel('Time (ms)')
+            ax.set_ylabel('Magnetic signal (Tesla)')
+            ax.set_title(f'GBP{i+1}N')
+            ax.legend(frameon=False, loc = "lower left")
+            ax.grid(True)
 
 
-        # --- Calculation of MSE ---
+        # Add a single main title for the entire figure
+        plt.suptitle(f'Shot {tt1.shot}, Run {tt1.run}: Comparison of Measured and Simulated Magnetic Signals', fontsize=16)
+
+        # Automatically adjust spacing to prevent overlapping labels
+        plt.tight_layout()
+        plt.subplots_adjust(top=0.96)
+
+        plt.savefig(os.path.join(save_path, "toroidal_signal"))
+        # endregion
+
+        # region --- Calculation of MSE ---
 
         df_flux_trim = df_flux.iloc[::(df_flux.shape[0] // num_step)]
         df_bprobe_trim = df_bprobe.iloc[::(df_flux.shape[0] // num_step)]
@@ -237,8 +283,9 @@ if __name__ == "__main__":
 
         plt.tight_layout()
         plt.savefig(os.path.join(save_path, "residual"))
+        # endregion
 
-        # --- determine contribution of hdf coils ---
+        # region --- determine contribution of hdf coils ---
         def match_alphabet(s1:str, s2:str):
             alpha1 = "".join(char for char in s1 if char.isalpha())
             alpha2 = "".join(char for char in s2 if char.isalpha())
@@ -344,5 +391,5 @@ if __name__ == "__main__":
         
         except IndexError:
             print(f"HDF unused in {shot_number=}, skipping to next shot")
-
+        # endregion
         print(f"\033[92mShot {shot_number} complete. Saving to {save_path}\033[0m")
