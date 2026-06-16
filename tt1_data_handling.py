@@ -167,24 +167,10 @@ class TT1Machine:
                 self.magnetics.flux_loop.append(flux_loop)
 
             for i, bp_data in enumerate(magnetics_ids.b_field_pol_probe):
-                b_probe = BProbe(
-                    identifier=getattr(bp_data, 'name', f"GBP{i+1}T"),
-                    position=SensorGeometry(
-                        r=float(bp_data.position.r),
-                        z=float(bp_data.position.z),
-                        angle_pol=float(getattr(bp_data, 'poloidal_angle', None)),   
-                        angle_tor=float(getattr(bp_data, 'toroidal_angle', None))    
-                    ),
-                    measure=SensorData(
-                        time=bp_data.field.time,
-                        data=bp_data.field.data
-                    )
-                )
-                self.magnetics.b_field_pol_probe.append(b_probe)
 
-            for i, bp_data in enumerate(magnetics_ids.b_field_phi_probe):
+                probe_name = f"GBP{i+1}T" if i < 12 else f"GBP{i+i}N"
                 b_probe = BProbe(
-                    identifier=getattr(bp_data, 'name', f"GBP{i+1}N"),
+                    identifier=getattr(bp_data, 'name', probe_name),
                     position=SensorGeometry(
                         r=float(bp_data.position.r),
                         z=float(bp_data.position.z),
@@ -196,7 +182,9 @@ class TT1Machine:
                         data=bp_data.field.data
                     )
                 )
-                self.magnetics.b_field_phi_probe.append(b_probe)
+
+                if i < 12: self.magnetics.b_field_pol_probe.append(b_probe)
+                else: self.magnetics.b_field_phi_probe.append(b_probe)
 
             # Fetch plasma current (IP)
             for i in range(2):
@@ -708,6 +696,7 @@ if __name__ == '__main__':
 
         # tt1.print_coordinates()
 
+        tt1.print_coordinates()
         tt1.plot_signals()
         # time_to_interpolate = 0.35  # Replace with a time of interest
         # interpolated_data = tt1.get_snapshot(time_to_interpolate)
