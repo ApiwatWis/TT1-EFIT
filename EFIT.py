@@ -164,7 +164,7 @@ class EFIT:
         self.psi_coils: np.ndarray = None
 
         # total flux
-        self.psi_i_total:np.ndarray = None
+        self.psi_i_plasma:np.ndarray = None
 
         # magnetic probes
         self.G_bprobe: np.ndarray = None
@@ -444,23 +444,20 @@ class EFIT:
             if key not in history_dict: history_dict[key] = [value]
             else: history_dict[key].append(value)
         
-        # calculate plasma response from current guess
-        psi_coils = self.psi_coils
-
         psi_plasma = self.plasma.calc_plasma_flux_fast(self.grid, self.J_phi_scaled_init, self.G_plasma_matrix)
 
         # superposition the vacuum flux and plasma flux
-        self.psi_i_total = psi_coils + psi_plasma
+        self.psi_i_plasma = psi_plasma
 
         for iteration in range(self.max_iterations):
 
             # Determine psi_axis and psi_edge for normalization
-            # Determine geometry from the CURRENT psi_i_total
-            psi_i_total_masked = np.where(self.vessel_mask, self.psi_i_total, -np.inf)
-            psi_axis = np.max(psi_i_total_masked)
+            # Determine geometry from the CURRENT psi_i_plasma
+            psi_i_plasma_masked = np.where(self.vessel_mask, self.psi_i_plasma, -np.inf)
+            psi_axis = np.max(psi_i_plasma_masked)
 
             # Determine psi_edge by interpolating the flux values at the inner limiter surface points
-            psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_total)
+            psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_plasma)
             psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))
             psi_edge = np.max(psi_at_limiter)
 
@@ -469,13 +466,13 @@ class EFIT:
                 psi_axis = psi_edge + 1e-4
 
             # normalize psi_total
-            psi_i_total_norm = self.plasma.calc_normalized_flux(self.psi_i_total, psi_axis, psi_edge)
+            psi_i_plasma_norm = self.plasma.calc_normalized_flux(self.psi_i_plasma, psi_axis, psi_edge)
 
             # Optimize plasma parameters (alpha, beta) to minimize the combined error
             # using weighted SVD
 
             params, _ = self.plasma.optimize_parameters_2nd_order(
-                self.grid, psi_i_total_norm, exp_Ip, 
+                self.grid, psi_i_plasma_norm, exp_Ip, 
                 exp_flux, exp_bprobe, 
                 self.vac_loops, self.vac_bprobe, 
                 self.G_flux, self.G_bprobe,
@@ -490,23 +487,23 @@ class EFIT:
             res = self._cal_loss(exp_flux, exp_bprobe, exp_Ip, np.array(opt_alpha + opt_beta))
 
             J_phi_new = self.plasma.calc_current_density_2nd_order(
-                self.grid.R, psi_i_total_norm, params
+                self.grid.R, psi_i_plasma_norm, params
             )
             # Scale J_phi BEFORE calculating its flux
             J_phi_new = self.plasma.scale_current_to_measured_Ip(J_phi_new, self.grid.dr, self.grid.dz, exp_Ip)
 
             psi_plasma_new = self.plasma.calc_plasma_flux_fast(self.grid, J_phi_new, self.G_plasma_matrix)
-            psi_i_total_new = psi_coils + psi_plasma_new
+            psi_i_plasma_new = psi_plasma_new
                 
             # Update for next iteration
-            self.psi_i_total = (self.mixing_fraction * psi_i_total_new) + ((1.0 - self.mixing_fraction) * self.psi_i_total)
+            self.psi_i_plasma = (self.mixing_fraction * psi_i_plasma_new) + ((1.0 - self.mixing_fraction) * self.psi_i_plasma)
             self.J_phi_scaled = J_phi_new
 
             # Extract macroscopic parameters for monitoring
-            macro_quant = self.plasma.get_macroscopic_parameters(self.grid, psi_i_total_new, psi_edge)
+            macro_quant = self.plasma.get_macroscopic_parameters(self.grid, psi_i_plasma_new, psi_edge)
 
             # calculate change in norm of psi from last iteration    
-            delta_psi_ = np.linalg.norm(psi_i_total_new - self.psi_i_total)
+            delta_psi_ = np.linalg.norm(psi_i_plasma_new - self.psi_i_plasma)
 
             # store in history
             params = {
@@ -550,11 +547,12 @@ class EFIT:
 
         # add iterations to history dict
         history_dict["iteration"] = np.arange(0, iteration+1, 1)
+        self.psi_total = self.psi_i_plasma + self.psi_coils
 
         return history_dict
     
     def cal_psi_edge(self):
-        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_total)
+        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_plasma)
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
         self.psi_edge = np.max(psi_at_limiter)  
         return self.psi_edge
@@ -579,10 +577,10 @@ if __name__ == "__main__":
 
     solver.plasma.plot_flux_map(
         grid=solver.grid, 
-        psi_total=solver.psi_i_total, 
+        psi_total=solver.psi_i_plasma, 
         psi_edge=psi_edge, 
         machine=tt1,               # Pass the TT-1 machine data
-        added_text=f'psi_i_total at t = {340:.2f} ms',
+        added_text=f'psi_i_plasma at t = {340:.2f} ms',
         show_grid=True,
         show_legend=False
     )
@@ -594,11 +592,35 @@ if __name__ == "__main__":
 
     solver.plasma.plot_flux_map(
         grid=solver.grid, 
-        psi_total=solver.psi_i_total, 
+        psi_total=solver.psi_i_plasma, 
         psi_edge=psi_edge, 
         machine=tt1,               # Pass the TT-1 machine data
-        added_text=f'psi_i_total at t = {380:.2f} ms',
+        added_text=f'psi_i_plasma at t = {380:.2f} ms',
         show_grid=True,
         show_legend=False
     )
+
+    def plot_helper(history: dict, key: str, ax=None):
+
+        if ax is None:
+            fig, ax = plt.subplots(1, figsize=(8, 6))
+
+        ax.plot(history["iteration"], history[key], ".-")
+        ax.set_xlabel("iteration")
+        ax.set_ylabel(key)
+
+        return ax
+
+    fig, ax = plt.subplots(nrows=5, ncols=1, sharex=True, figsize=(12,10))
+
+    plot_helper(history, "R_center", ax=ax[0])
+    plot_helper(history, "Z_center", ax=ax[1])
+    plot_helper(history, "a_minor", ax=ax[2])
+    plot_helper(history, "delta_psi", ax=ax[4])
+    plot_helper(history, "residual", ax=ax[3])
+
+
+    fig.suptitle(f"Optimization at t = {solver._current_time * 1000:.2f} ms")
+    plt.tight_layout()
+    plt.show()
 

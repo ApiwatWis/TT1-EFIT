@@ -33,7 +33,7 @@ def update_params_tester(
 
     # solutions to be compared
     history_control = solver_control.picard_optimization(prev_R=solver_control.R_center_vessel, prev_Z=solver_control.Z_center_vessel, verbose=False)
-    psi_control = solver_control.psi_i_total
+    psi_control = solver_control.psi_i_plasma
 
     # --- Experimental calculation ---
     # flux_loop_indices = slice(None, 5) #same parameter
@@ -50,7 +50,7 @@ def update_params_tester(
 
     # calculate once ignoring solutions
     solver_exp.picard_optimization(prev_R=solver_exp.R_center_vessel, prev_Z=solver_exp.Z_center_vessel, verbose=False)
-    solver_exp.psi_i_total
+    solver_exp.psi_i_plasma
 
     # update the diagnostic parameter
     solver_exp.update_params(
@@ -61,7 +61,7 @@ def update_params_tester(
 
     # store result
     history_exp = solver_exp.picard_optimization(prev_R=solver_exp.R_center_vessel, prev_Z=solver_exp.Z_center_vessel, verbose=False)
-    psi_exp = solver_exp.psi_i_total
+    psi_exp = solver_exp.psi_i_plasma
 
     diff = psi_exp - psi_control
     if show_plot:
