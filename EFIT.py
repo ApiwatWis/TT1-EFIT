@@ -38,7 +38,6 @@ def plot_crossection(
 ### EFIT class ###
 
 # TODO: add psi_plasma extraction
-# TODO: probe_indices does not yet support slice object
 class EFIT:
     """
     Central class for equilibrium reconstruction that coordinates and integrates
@@ -397,6 +396,29 @@ class EFIT:
         J_phi[interior_mask] = 1.0 * (1.0-(r_dist[interior_mask] / a_minor)**2)
         return J_phi
 
+    def _cal_loss(self, exp_flux, exp_bprobe, exp_Ip, params):
+
+        # read calculated signal
+        num_flux = len(self.flux_loop_indices)
+        num_bprobe = len(self.probe_indices)
+
+        response_signal = self.plasma.A @ params
+
+        cal_flux = response_signal[:num_flux]
+        cal_bprobe = response_signal[num_flux:num_bprobe+num_flux]
+        cal_Ip = response_signal[-1]
+
+        # calculate individual loss
+        loss_flux = np.sum(
+            ((exp_flux - self.vac_loops) - cal_flux)**2/self.noise_flux(exp_flux)**2
+        )
+        loss_bprobe = np.sum(
+            ((exp_bprobe - self.vac_bprobe) - cal_bprobe)**2/self.noise_bprobe(exp_bprobe)**2
+        )
+        loss_Ip = (exp_Ip - cal_Ip)**2/self.noise_Ip(exp_Ip)**2
+
+        return loss_flux + loss_bprobe + loss_Ip
+
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z, verbose = True):
         self._check_existance(self.snapshot)
@@ -452,7 +474,7 @@ class EFIT:
             # Optimize plasma parameters (alpha, beta) to minimize the combined error
             # using weighted SVD
 
-            params, res = self.plasma.optimize_parameters_2nd_order(
+            params, _ = self.plasma.optimize_parameters_2nd_order(
                 self.grid, psi_i_total_norm, exp_Ip, 
                 exp_flux, exp_bprobe, 
                 self.vac_loops, self.vac_bprobe, 
@@ -460,11 +482,12 @@ class EFIT:
                 noise_flux=self.noise_flux(exp_flux), noise_bprobe=self.noise_bprobe(exp_bprobe), noise_Ip=self.noise_Ip(exp_Ip),
             )
 
-            # norm of residual
-            res_norm = np.linalg.norm(res)
 
             opt_alpha = [params[f'alpha{i+1}'] for i in range(self.plasma.num_pressure_basis)]
             opt_beta = [params[f'beta{i+1}'] for i in range(self.plasma.num_toroidal_basis)]
+
+            # calculate residual
+            res = self._cal_loss(exp_flux, exp_bprobe, exp_Ip, np.array(opt_alpha + opt_beta))
 
             J_phi_new = self.plasma.calc_current_density_2nd_order(
                 self.grid.R, psi_i_total_norm, params
@@ -491,7 +514,7 @@ class EFIT:
                 "R_center": macro_quant["R_axis"], "Z_center": macro_quant["Z_axis"],
                 "a_minor": macro_quant["a_minor"],
                 "delta_psi": delta_psi_,
-                "residual": res_norm,
+                "residual": res,
                 **{f'opt_alpha{i+1}': params[f'alpha{i+1}'] for i in range(self.plasma.num_pressure_basis)},
                 **{f'opt_beta{i+1}': params[f'beta{i+1}'] for i in range(self.plasma.num_toroidal_basis)},
             }
@@ -544,7 +567,7 @@ if __name__ == "__main__":
 
     probe_indices = [0,3,6,9]
 
-    solver = EFIT(tt1, flux_loop_indices, probe_indices)
+    solver = EFIT(tt1)
 
     # --- time 1 ---
     snapshot = solver.load_snapshot(time = 340/1000)
