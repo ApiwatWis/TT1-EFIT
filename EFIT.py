@@ -1,6 +1,7 @@
 import numpy as np
 from matplotlib import pyplot as plt
 from tqdm import tqdm
+import os
 
 from scipy import interpolate as interp
 from typing import Callable
@@ -420,7 +421,7 @@ class EFIT:
         return loss_flux + loss_bprobe + loss_Ip
 
     ### Main picard optimizer function ###
-    def picard_optimization(self, prev_R, prev_Z, verbose = True):
+    def picard_optimization(self, prev_R, prev_Z, verbose = True, save_path = None):
         self._check_existance(self.snapshot)
         
         # --- prepare parameters ---
@@ -544,6 +545,38 @@ class EFIT:
                         + [f"{delta_psi_:.4e}"]
                     )
                 ))
+                    
+            if save_path is not None:
+                fig, ax = plt.subplots(nrows=1, ncols=2, figsize=(12, 5), constrained_layout=True)
+
+                # J_phi_scaled
+                pcm0 = ax[0].pcolormesh(
+                    self.grid.R,
+                    self.grid.Z,
+                    self.J_phi_scaled,
+                    shading="auto",
+                    cmap="viridis",
+                )
+                ax[0].set_title(r"$J_\phi$")
+                ax[0].set_xlabel("R")
+                ax[0].set_ylabel("Z")
+                fig.colorbar(pcm0, ax=ax[0], label=r"$J_\phi$")
+
+                # psi_i_plasma
+                pcm1 = ax[1].pcolormesh(
+                    self.grid.R,
+                    self.grid.Z,
+                    self.psi_i_plasma,
+                    shading="auto",
+                    cmap="viridis",
+                )
+                ax[1].set_title(r"$\psi_{\mathrm{plasma}}$")
+                ax[1].set_xlabel("R")
+                ax[1].set_ylabel("Z")
+                fig.colorbar(pcm1, ax=ax[1], label=r"$\psi_{\mathrm{plasma}}$")
+
+                plt.savefig(os.path.join(save_path, str(iteration)))
+                plt.close(fig)
 
         # add iterations to history dict
         history_dict["iteration"] = np.arange(0, iteration+1, 1)
