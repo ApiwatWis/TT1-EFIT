@@ -599,6 +599,7 @@ if __name__ == "__main__":
     probe_indices = [0,3,6,9]
 
     solver = EFIT(tt1)
+    solver.tolerance = 1e-12
 
     # --- time 1 ---
     snapshot = solver.load_snapshot(time = 340/1000)
@@ -657,3 +658,4 @@ if __name__ == "__main__":
     plt.tight_layout()
     plt.show()
 
+    print(history)

@@ -236,7 +236,7 @@ class PlasmaModel:
         
         # Matrix multiplication over the source axes (0 and 1)
         # This collapses the 4D matrix against the 2D current grid, leaving a 2D flux grid
-        psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0, 1], [0, 1]))
+        psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0, 1], [0, 1])) * self.mu0
         
         return psi_plasma   
     
@@ -280,7 +280,8 @@ class PlasmaModel:
         # Plasma current should not flow backwards relative to the main Ip
         J_phi = np.clip(J_phi, 0.0, None)
         
-        return J_phi
+        # multiply by -1 to match definition of J
+        return J_phi * -1
     
     def _setup_weights(self, flux_measured, bprobe_measured, noise_flux, noise_bprobe, noise_Ip):
         """
