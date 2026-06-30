@@ -281,7 +281,7 @@ class PlasmaModel:
         J_phi = np.clip(J_phi, 0.0, None)
         
         # multiply by -1 to match definition of J
-        return J_phi * -1
+        return J_phi
     
     def _setup_weights(self, flux_measured, bprobe_measured, noise_flux, noise_bprobe, noise_Ip):
         """
