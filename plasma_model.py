@@ -5,6 +5,7 @@ import numpy as np
 import scipy.interpolate as interp
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
+from scipy.linalg import lstsq
 class PlasmaModel:
     """
     Handles the physics of the plasma current density for Grad-Shafranov.
@@ -408,20 +409,7 @@ class PlasmaModel:
             self.A_weighted = A_reg
             self.b_weighted = b_reg
         else:
-            U = cp.Variable(self.num_basis)
-            objective = cp.Minimize(cp.sum_squares(A_weighted @ U - b_weighted))
-
-            inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
-            basis_matrix = np.column_stack([
-                b[inside_plasma] for b in bases
-            ])
-
-            constraints = [basis_matrix @ U >= 0]
-
-            problem = cp.Problem(objective, constraints)
-            problem.solve(solver=cp.OSQP)
-
-            U = U.value
+            U, *_ = lstsq(A_weighted, b_weighted)
         
         popt = {
             **{f'alpha{i+1}': U[i] for i in range(self.num_pressure_basis)},
