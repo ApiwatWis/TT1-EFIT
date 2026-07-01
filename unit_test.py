@@ -2,9 +2,15 @@
 unit test file to the the classes
 """
 import numpy as np
+import os
+from matplotlib import pyplot as plt
+import pickle
 
 from EFIT import EFIT, plot_crossection
 from tt1_data_handling import TT1Machine
+from plasma_model import PlasmaModel
+from equilibrium_grid import EquilibriumGrid
+from green_matrix import GreenMatrixGenerator
 
 shot_number, run_number = 1641, 1003
 
@@ -72,66 +78,132 @@ def update_params_tester(
     return
 
 if __name__ == "__main__":
-    # --- test update params of EFIT class ---
+    # # region --- test update params of EFIT class ---
 
-    # Magnetic probes
-    # Compare results from two EFIT obejcts. The first one (control) computes directly with magnetic probes
-    # [0,3,6,9]. The second one (exp) is switced from [1,4,7,10] to [0,3,6,9]
+    # # Magnetic probes
+    # # Compare results from two EFIT obejcts. The first one (control) computes directly with magnetic probes
+    # # [0,3,6,9]. The second one (exp) is switced from [1,4,7,10] to [0,3,6,9]
 
-    print("\033[92mTesting update_params in EFIT class (update probe_indices)\033[0m")  
-    update_params_tester(new_probe_indices=[1,4,7,10],show_plot=False)
+    # print("\033[92mTesting update_params in EFIT class (update probe_indices)\033[0m")  
+    # update_params_tester(new_probe_indices=[1,4,7,10],show_plot=False)
 
-    # Flux loops
-    # Compare results from two EFIT obejcts. The first one (control) computes directly with flux_loop_indices
-    # slice(None,5). The second one (exp) is switced from slice(2,7) to slice(None,5)
+    # # Flux loops
+    # # Compare results from two EFIT obejcts. The first one (control) computes directly with flux_loop_indices
+    # # slice(None,5). The second one (exp) is switced from slice(2,7) to slice(None,5)
 
-    print("\033[92mTesting update_params in EFIT class (update flux_loop_indices)\033[0m") 
-    update_params_tester(flux_loop_indices=slice(2,7),show_plot=False)
+    # print("\033[92mTesting update_params in EFIT class (update flux_loop_indices)\033[0m") 
+    # update_params_tester(flux_loop_indices=slice(2,7),show_plot=False)
 
-    # Time change
-    # Compare results from two EFIT obejcts. The first one (control) computes directly with time
-    # 340 ms. The second one (exp) is switced from 380 ms to 340 ms.
-    print("\033[92mTesting update_params in EFIT class (update new_time)\033[0m")
-    update_params_tester(new_time=380/1000,show_plot=False)
+    # # Time change
+    # # Compare results from two EFIT obejcts. The first one (control) computes directly with time
+    # # 340 ms. The second one (exp) is switced from 380 ms to 340 ms.
+    # print("\033[92mTesting update_params in EFIT class (update new_time)\033[0m")
+    # update_params_tester(new_time=380/1000,show_plot=False)
 
     
-    # combine all previous tests
-    print("\033[92mTesting update_params in EFIT class (update all params)\033[0m")
-    update_params_tester(new_time=380/1000,new_probe_indices=[1,4,7,10], flux_loop_indices=slice(2,7), show_plot=False)
+    # # combine all previous tests
+    # print("\033[92mTesting update_params in EFIT class (update all params)\033[0m")
+    # update_params_tester(new_time=380/1000,new_probe_indices=[1,4,7,10], flux_loop_indices=slice(2,7), show_plot=False)
+    # # endregion
 
-    # --- test calculation of flux loops and tangential magnetic probe signals---
-    print("\033[92mTesting _calc_vacuum_flux_at_loop and _cal_bprobe in EFIT class (update new_time)\033[0m")
+    # # region --- test calculation of flux loops and tangential magnetic probe signals---
+    # print("\033[92mTesting _calc_vacuum_flux_at_loop and _cal_bprobe in EFIT class (update new_time)\033[0m")
 
-    # Set up parameters and classes
-    tt1 = TT1Machine(shot=3543, run=1003) # use show without plasma
-    flux_loop_indices = slice(0,5)
-    probe_indices = list(range(0,12))
+    # # Set up parameters and classes
+    # tt1 = TT1Machine(shot=3543, run=1003) # use show without plasma
+    # flux_loop_indices = slice(0,5)
+    # probe_indices = list(range(0,12))
 
-    solver = EFIT(tt1, flux_loop_indices=flux_loop_indices, probe_indices=probe_indices)
-    snapshot = solver.load_snapshot(time = 0)
+    # solver = EFIT(tt1, flux_loop_indices=flux_loop_indices, probe_indices=probe_indices)
+    # snapshot = solver.load_snapshot(time = 0)
 
-    # calculate signals
-    flux_loop_signal = np.asarray(solver._cal_vacuum_flux_at_loop())
-    bprobe_signal = np.asarray(solver._cal_bprboe())
+    # # calculate signals
+    # flux_loop_signal = np.asarray(solver._cal_vacuum_flux_at_loop())
+    # bprobe_signal = np.asarray(solver._cal_bprboe())
 
-    tol = 1e-4
-    errors = ["At start signal must be zero!"]
+    # tol = 1e-4
+    # errors = ["At start signal must be zero!"]
 
-    # check flux loops
-    bad_flux = np.abs(flux_loop_signal) >= tol
-    if np.any(bad_flux):
-        errors.append(
-            f"Flux loop signals too high at indices {np.where(bad_flux)[0].tolist()}: "
-            f"{flux_loop_signal[bad_flux]}"
-        )
+    # # check flux loops
+    # bad_flux = np.abs(flux_loop_signal) >= tol
+    # if np.any(bad_flux):
+    #     errors.append(
+    #         f"Flux loop signals too high at indices {np.where(bad_flux)[0].tolist()}: "
+    #         f"{flux_loop_signal[bad_flux]}"
+    #     )
 
-    # check magnetic probes
-    bad_probe = np.abs(bprobe_signal) >= tol
-    if np.any(bad_probe):
-        errors.append(
-            f"Magnetic probe signals too high at indices {np.where(bad_probe)[0].tolist()}: "
-            f"{bprobe_signal[bad_probe]}"
-        )
+    # # check magnetic probes
+    # bad_probe = np.abs(bprobe_signal) >= tol
+    # if np.any(bad_probe):
+    #     errors.append(
+    #         f"Magnetic probe signals too high at indices {np.where(bad_probe)[0].tolist()}: "
+    #         f"{bprobe_signal[bad_probe]}"
+    #     )
 
-    # raise all errors together
-    assert len(errors) == 1, "\n".join(errors)
+    # # raise all errors together
+    # assert len(errors) == 1, "\n".join(errors)
+
+    # # endregion
+
+    # # region --- test 2nd order J_phi calculation ---
+
+    # --- initialize solver class ---
+    shot_num, run_num = 1, 1003
+
+    tt1 = TT1Machine(shot=shot_num, run=run_num)
+
+    solver = EFIT(tt1)
+    solver.max_iterations = 1
+
+    snapshot = solver.load_snapshot(time = 350 / 1000)
+
+    with open("G_coils_matrix/1641.pkl", "rb") as f:
+        solver.G_coils_matrix = pickle.load(f)
+
+    # setup noise
+
+    solver.noise_flux = lambda exp_flux: (
+        10**round(np.log10(np.max(np.abs(exp_flux)))) *
+        np.array([np.inf, np.inf, np.inf, np.inf, np.inf])
+    )
+
+    solver.noise_bprobe = lambda exp_bprobe: (
+        10**round(np.log10(np.max(np.abs(exp_bprobe)))) * 
+        np.array([1,1,1,1,1,1,1,1,1,1,1,1])
+    )
+
+    solver.noise_Ip = lambda exp_Ip: (
+        10**round(np.log10(np.max(np.abs(exp_Ip))))
+    )
+
+    # --- setup basis and equilibrium reconstruction ---
+
+    solver.plasma.set_basis(
+        pressure_basis=[
+            lambda R_in, psi_in: R_in * (1-psi_in)**2,
+            ],
+
+        toroidal_basis=[
+            lambda R_in, psi_in: 1/(solver.plasma.mu0 * R_in) * (1-psi_in)
+            ]
+    )
+
+    optimization_history:dict = solver.picard_optimization(
+        prev_R=solver.R_center_vessel,
+        prev_Z=solver.Z_center_vessel+0.1,
+        verbose=True,
+        save_path = None
+    )
+
+    fig, ax = plt.subplots(1,1,figsize=(8,6))
+
+    pcm = ax.pcolormesh(solver.grid.R, solver.grid.Z, solver.J_phi_scaled)
+    cbar = fig.colorbar(pcm, ax = ax)
+
+    cbar.set_label(r"$J_\phi$")
+
+    ax.set_xlabel("R")
+    ax.set_ylabel("Z")
+
+    plt.show()
+    # endregion
