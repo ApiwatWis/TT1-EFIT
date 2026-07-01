@@ -236,7 +236,7 @@ class PlasmaModel:
         
         # Matrix multiplication over the source axes (0 and 1)
         # This collapses the 4D matrix against the 2D current grid, leaving a 2D flux grid
-        psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0, 1], [0, 1])) * self.mu0
+        psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0, 1], [0, 1]))
         
         return psi_plasma   
     
