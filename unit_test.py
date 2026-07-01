@@ -153,7 +153,7 @@ if __name__ == "__main__":
     tt1 = TT1Machine(shot=shot_num, run=run_num)
 
     solver = EFIT(tt1)
-    solver.max_iterations = 1
+    solver.max_iterations = 50
 
     snapshot = solver.load_snapshot(time = 350 / 1000)
 
@@ -180,19 +180,20 @@ if __name__ == "__main__":
 
     solver.plasma.set_basis(
         pressure_basis=[
-            lambda R_in, psi_in: R_in * (1-psi_in)**2,
+            lambda R_in, psi_in: R_in * (1-psi_in**2),
+            lambda R_in, psi_in: R_in * (psi_in-psi_in**2),
             ],
 
         toroidal_basis=[
-            lambda R_in, psi_in: 1/(solver.plasma.mu0 * R_in) * (1-psi_in)
+            lambda R_in, psi_in: 1/(solver.plasma.mu0 * R_in) * (1-psi_in),
             ]
     )
 
     optimization_history:dict = solver.picard_optimization(
         prev_R=solver.R_center_vessel,
-        prev_Z=solver.Z_center_vessel+0.1,
+        prev_Z=solver.Z_center_vessel-0.1,
         verbose=True,
-        save_path = None
+        save_path = os.path.join('psi_iteration','1641')
     )
 
     fig, ax = plt.subplots(1,1,figsize=(8,6))
@@ -204,6 +205,9 @@ if __name__ == "__main__":
 
     ax.set_xlabel("R")
     ax.set_ylabel("Z")
+
+    ax.axvline(0.65, ls = '--', color = 'gray')
+    ax.axhline(0, ls = '--', color = 'gray')
 
     plt.show()
     # endregion

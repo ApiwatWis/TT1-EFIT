@@ -1,10 +1,10 @@
+import cvxpy as cp
 import os
 from tqdm import tqdm
 import numpy as np
 import scipy.interpolate as interp
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
-
 class PlasmaModel:
     """
     Handles the physics of the plasma current density for Grad-Shafranov.
@@ -273,14 +273,8 @@ class PlasmaModel:
         # effect from toroidal field function (1/(mu0*R)) factor alread in basis
         toroidal_effect = np.tensordot(beta_arr, computed_toroidal_basis, axes=(0,0))
 
-
         J_phi[inside_plasma] = pressure_effect + toroidal_effect
-
-        # Clamp the current density
-        # Plasma current should not flow backwards relative to the main Ip
-        J_phi = np.clip(J_phi, 0.0, None)
         
-        # multiply by -1 to match definition of J
         return J_phi
     
     def _setup_weights(self, flux_measured, bprobe_measured, noise_flux, noise_bprobe, noise_Ip):
@@ -414,14 +408,27 @@ class PlasmaModel:
             self.A_weighted = A_reg
             self.b_weighted = b_reg
         else:
-            U, residuals, rank, singular_values = np.linalg.lstsq(A_weighted, b_weighted, rcond=None)
+            U = cp.Variable(self.num_basis)
+            objective = cp.Minimize(cp.sum_squares(A_weighted @ U - b_weighted))
+
+            inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
+            basis_matrix = np.column_stack([
+                b[inside_plasma] for b in bases
+            ])
+
+            constraints = [basis_matrix @ U >= 0]
+
+            problem = cp.Problem(objective, constraints)
+            problem.solve(solver=cp.OSQP)
+
+            U = U.value
         
         popt = {
             **{f'alpha{i+1}': U[i] for i in range(self.num_pressure_basis)},
             **{f'beta{i+1}': U[i + self.num_pressure_basis] for i in range(self.num_toroidal_basis)}
         }
 
-        return popt, residuals
+        return popt
 
     def get_macroscopic_parameters(self, grid, psi_total, psi_edge, vessel_mask=None):
         """

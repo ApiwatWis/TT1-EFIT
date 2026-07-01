@@ -56,7 +56,7 @@ class EFIT:
 
         # calculate current density
         if r_dist < a_minor_guess:
-            return 1.0 * (1.0 - (r_dist / a_minor_guess)**2)
+            return 1.0 - (r_dist / a_minor_guess)**2
         
         return 0.0
 
@@ -472,7 +472,7 @@ class EFIT:
             # Optimize plasma parameters (alpha, beta) to minimize the combined error
             # using weighted SVD
 
-            params, _ = self.plasma.optimize_parameters_2nd_order(
+            params = self.plasma.optimize_parameters_2nd_order(
                 self.grid, psi_i_plasma_norm, exp_Ip, 
                 exp_flux, exp_bprobe, 
                 self.vac_loops, self.vac_bprobe, 
@@ -599,7 +599,7 @@ if __name__ == "__main__":
     probe_indices = [0,3,6,9]
 
     solver = EFIT(tt1)
-    solver.tolerance = 1e-12
+    solver.tolerance = 1e-4
 
     # --- time 1 ---
     snapshot = solver.load_snapshot(time = 340/1000)
