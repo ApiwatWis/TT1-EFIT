@@ -148,7 +148,7 @@ if __name__ == "__main__":
     # # region --- test 2nd order J_phi calculation ---
 
     # --- initialize solver class ---
-    shot_num, run_num = 0, 1003
+    shot_num, run_num = 1, 1003
 
     tt1 = TT1Machine(shot=shot_num, run=run_num)
 
@@ -176,24 +176,28 @@ if __name__ == "__main__":
         10**round(np.log10(np.max(np.abs(exp_Ip))))
     )
 
-    # --- setup basis and equilibrium reconstruction ---
 
+    solver.tolerance = 1e-3
+    # --- setup basis and equilibrium reconstruction ---
+    n_pressure = 4
+    n_toroidal = 2
     solver.plasma.set_basis(
         pressure_basis=[
-            lambda R_in, psi_in: R_in * (1-psi_in),
-            # lambda R_in, psi_in: R_in * (psi_in-psi_in**2),
-            ],
-
+            lambda R_in, psi_in, i=i: R_in * (psi_in**(i-1) - psi_in**i) 
+            for i in range(1, n_pressure+1)
+        ],
+        
         toroidal_basis=[
-            lambda R_in, psi_in: 1/(solver.plasma.mu0 * R_in) * (1-psi_in),
+            lambda R_in, psi_in, i=i: 1/(solver.plasma.mu0*R_in) * (psi_in**(i-1) - psi_in**i)
+            for i in range(1,n_toroidal+1)
             ]
     )
 
     optimization_history:dict = solver.picard_optimization(
         prev_R=solver.R_center_vessel,
-        prev_Z=solver.Z_center_vessel,
+        prev_Z=solver.Z_center_vessel-0.1,
         verbose=True,
-        save_path = os.path.join('psi_iteration','0')
+        # save_path = os.path.join('psi_iteration','0')
     )
 
     fig, ax = plt.subplots(1,1,figsize=(8,6))
