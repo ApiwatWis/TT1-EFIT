@@ -577,7 +577,7 @@ class PlasmaModel:
             'B_p': B_p
         }
     
-    def plot_flux_map(self, grid, psi_total, psi_edge, machine=None, added_text=None, show_grid: bool = True, show_legend: bool = True):
+    def plot_flux_map(self, grid, psi_total, psi_edge, machine=None, added_text=None, show_grid: bool = True, show_legend: bool = True, ax=None):
         """
         Plots the 2D poloidal flux map with the plasma LCFS and optional machine hardware.
         
@@ -590,11 +590,13 @@ class PlasmaModel:
         :param show_limiter: Boolean to toggle the physical limiter display
         :param show_coils: Boolean to toggle the Poloidal Field (PF) coils display
         """
-        import matplotlib.pyplot as plt
-        import matplotlib.patches as patches
-        import numpy as np
+        if ax is None:
+            fig, ax = plt.subplots(figsize=(6, 8))
+            created_fig = True
 
-        fig, ax = plt.subplots(figsize=(6, 8))
+        else:
+            fig = ax.figure
+            created_fig = False
 
         # --- 1. Plot the Magnetic Flux Background ---
         contour = ax.contourf(grid.R, grid.Z, psi_total, levels=50, cmap='plasma')
@@ -624,7 +626,9 @@ class PlasmaModel:
         ax.set_aspect('equal', adjustable='box')
         if show_legend:
             plt.legend(loc='upper left', bbox_to_anchor=(1.5, 1), frameon=False)
-        plt.show()
+        
+        if created_fig:
+            plt.show()
 
     
 # ------------------------------------------------------------------------------------
