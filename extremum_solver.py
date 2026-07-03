@@ -1,0 +1,377 @@
+"""
+Functions to find (R,Z) location of magnetic axis
+"""
+
+import numpy as np
+from scipy.interpolate import RectBivariateSpline
+from scipy.optimize import root, curve_fit
+
+from equilibrium_grid import EquilibriumGrid
+
+# NOTE: All methods are sensitive to noise. Add regularization or smoothing
+
+def naive_peak(
+    psi: np.ndarray,
+    grid: EquilibriumGrid
+    ):
+    """
+    Extract the coordinates of the maximum value in a two-dimensional field.
+
+    The maximum is determined from the discrete values of ``psi`` on the
+    computational grid. The returned coordinates can be used as an initial
+    guess for a refinement procedure, such as Newton's method.
+
+    :param psi:
+        Two-dimensional array containing the scalar field.
+    :param grid:
+        Equilibrium grid containing the corresponding spatial coordinates.
+
+    :return:
+        Tuple ``(R, Z)`` giving the coordinates of the maximum value of
+        ``psi`` on the discrete grid.
+    """
+
+    i, j = np.unravel_index(np.argmax(psi), psi.shape)
+    R_axis, Z_axis = grid.R[i,j], grid.Z[i,j]
+
+    return (R_axis, Z_axis)
+
+# NOTE: newton solver is sensitive to initial guess
+def newton_peak(
+    psi: np.ndarray,
+    grid: EquilibriumGrid,
+    X0: tuple[float] = (0.65, 0),
+    ):
+    """
+    Locate a extremum point of the poloidal flux using Newton's method.
+
+    A bivariate spline is fitted to the flux field, and its gradient and
+    Hessian are supplied to SciPy's multidimensional Newton solver to solve
+    ``∇ψ(R, Z) = 0``.
+
+    :param psi:
+        Two-dimensional array containing the poloidal flux.
+    :param grid:
+        Equilibrium grid defining the radial and vertical coordinates.
+    :param X0:
+        Initial guess ``(R, Z)`` for the Newton solver.
+
+    :return:
+        Coordinates ``(R, Z)`` of the stationary point nearest ``X0``.
+    """
+
+    # Construct a spline interpolant of the flux on the equilibrium grid.
+    r_grid, z_grid = grid.r_1d, grid.z_1d
+    spl = RectBivariateSpline(r_grid, z_grid, psi)
+
+    def grad(X):
+        """Evaluate the gradient of psi at X = (R, Z)."""
+        R, Z = X
+
+        dpsi_dR = spl.ev(R, Z, dx=1, dy=0)
+        dpsi_dZ = spl.ev(R, Z, dx=0, dy=1)
+
+        return np.array([dpsi_dR, dpsi_dZ])
+
+    def hess(X):
+        """Evaluate the Hessian of psi at X = (R, Z)."""
+        R, Z = X
+
+        return np.array([
+            [spl.ev(R, Z, dx=2, dy=0), spl.ev(R, Z, dx=1, dy=1)],
+            [spl.ev(R, Z, dx=1, dy=1), spl.ev(R, Z, dx=0, dy=2)],
+        ])
+
+    # Solve grad(psi) = 0 using Newton's method.
+    res = root(grad, X0, jac=hess, tol=1e-3, method='lm')
+
+    # raise error if result is not maximum
+
+    # if not res.success:
+    #     raise RuntimeError(res.message)
+    
+    # H = hess(res.x)
+    # if not np.all(np.linalg.eigvalsh(H) < 0):
+        # raise RuntimeError("Stationary point is not a local maxima, adjust X0")
+
+    return res.x
+
+def paraboloid(X, ax, ay, x0, y0, z0):
+    x, y = X
+    return ax * (x - x0)**2 + ay * (y - y0)**2 + z0
+
+def gaussian(X, A, sigma_x, sigma_y, x0, y0, z0):
+    x, y = X
+    return (
+        A * np.exp(
+            -(
+                (x - x0)**2 / (2 * sigma_x**2) + (y - y0)**2 / (2 * sigma_y**2)
+            )
+        ) + z0
+    )
+
+def fit_peak(
+    psi: np.ndarray, grid:EquilibriumGrid, init_guess: tuple[float],
+    func=paraboloid, i_window:int = 20, j_window:int = 20,
+    ):
+    """
+    Fit a 2D surface to the local peak of a scalar field.
+
+    The model is fitted to a rectangular window centered on the global
+    maximum of `psi` using nonlinear least squares.
+
+    Parameters
+    ----------
+    psi : ndarray
+        Two-dimensional scalar field containing the peak to be fitted.
+    grid : EquilibriumGrid
+        Grid object defining the coordinates of `psi`. It must provide
+        the coordinate arrays `grid.R` and `grid.Z` with the same shape
+        as `psi`.
+    init_guess : tuple of float
+        Initial parameter estimates passed to `scipy.optimize.curve_fit`.
+        The required parameters depend on the model function `func`.
+    func : callable, optional
+        Model function to fit. It must have the signature
+
+            func((R, Z), *params)
+
+        and return the model values at the supplied coordinates.
+        Defaults to `paraboloid`.
+    i_window : int, optional
+        Half-width of the fitting window in the first array dimension.
+        The fitting region spans approximately ``2 * i_window`` grid
+        points in this direction. Default is 10.
+    j_window : int, optional
+        Half-width of the fitting window in the second array dimension.
+        The fitting region spans approximately ``2 * j_window`` grid
+        points in this direction. Default is 10.
+
+    Returns
+    -------
+    popt : ndarray
+        Optimal values of the fitted model parameters.
+    pcov : ndarray
+        Estimated covariance matrix of the fitted parameters.
+
+    Notes
+    -----
+    The fitting window is clipped to the grid boundaries when the peak
+    lies near an edge. The interpretation of the fitted parameters
+    depends on the model function supplied via `func`.
+    """
+
+    # 1. Find peak index
+    peak_idx = np.unravel_index(np.argmax(psi), psi.shape)
+    i_peak, j_peak = peak_idx
+
+    # 2. Define local fitting window
+    i_min = max(0, i_peak - i_window)
+    i_max = min(grid.nr, i_peak + i_window)
+
+    j_min = max(0, j_peak - j_window)
+    j_max = min(grid.nz, j_peak + j_window)
+
+    # 3. Extract local data
+    s = (slice(i_min,i_max),slice(j_min,j_max))
+
+    R_local, Z_local = grid.R[s], grid.Z[s]
+    psi_local = psi[s]
+
+    # 4. Flatten for cure_fit
+    xdata = np.vstack((R_local.ravel(), Z_local.ravel()))
+    zdata = psi_local.ravel()
+
+    # 5. Fit
+    popt, pcov = curve_fit(func, xdata, zdata, p0=init_guess)
+
+    return popt, pcov
+
+if __name__ == '__main__':
+    import pickle
+    from matplotlib import pyplot as plt
+    import pandas as pd
+    from tqdm import tqdm
+
+    from tt1_data_handling import TT1Machine
+    from EFIT import EFIT
+
+    # region setup solver object
+
+    tt1 = TT1Machine(shot=1641, run=1003)
+    solver = EFIT(tt1)
+
+    snapshot = solver.load_snapshot(time = 360 / 1000.0)
+    solver.max_iterations = 100
+
+    with open("G_coils_matrix/1641.pkl", "rb") as f:
+        solver.G_coils_matrix = pickle.load(f)
+
+    # --- setup optimization weights ---
+    solver.noise_flux = lambda exp_flux: (
+        10**round(np.log10(np.max(np.abs(exp_flux)))) *
+        np.array([np.inf, np.inf, np.inf, np.inf, np.inf])
+    )
+
+    solver.noise_bprobe = lambda exp_bprobe: (
+        10**round(np.log10(np.max(np.abs(exp_bprobe)))) * 
+        np.array([1,1,1,1,1,1,1,1,1,1,1,1])
+    )
+
+    solver.noise_Ip = lambda exp_Ip: (
+        10**round(np.log10(np.max(np.abs(exp_Ip)))) * np.inf
+    )
+
+    # --- setup basis function ---
+    n_pressure = 4
+    n_toroidal = 2
+    solver.plasma.set_basis(
+        pressure_basis=[
+            lambda R_in, psi_in, i=i: R_in * (psi_in**(i-1) - psi_in**i) 
+            for i in range(1, n_pressure+1)
+        ],
+        
+        toroidal_basis=[
+            lambda R_in, psi_in, i=i: 1/(solver.plasma.mu0*R_in) * (psi_in**(i-1) - psi_in**i)
+            for i in range(1,n_toroidal+1)
+            ]
+    )
+
+    # endregion
+
+    # --- create psi surface ---
+    optimization_history:dict = solver.picard_optimization(
+        prev_R=solver.R_center_vessel,
+        prev_Z=solver.Z_center_vessel,
+        verbose=True,
+    )
+
+    # --- figure to visualize result ---
+    fig, ax = plt.subplots(1,1)
+
+    pcm = ax.pcolormesh(solver.grid.R, solver.grid.Z, solver.psi_i_plasma)
+    fig.colorbar(pcm, ax=ax, label=r'$\psi$')
+
+    # region test naive_peak
+    R_axis, Z_axis = naive_peak(solver.psi_i_plasma, solver.grid)
+    ax.scatter(
+        R_axis, Z_axis,
+        marker = "^", color = "blue", label= "extract max"
+    )
+    # endregion
+
+    # region test newton solver
+
+    # use naive_peak as initial guess
+    R_axis, Z_axis = newton_peak(solver.psi_i_plasma, solver.grid, X0=(R_axis,Z_axis))
+
+    ax.scatter(
+        R_axis, Z_axis,
+        marker = "X", color = "red", label= "Newton"
+    )
+    # endregion
+
+    # # region test parabolic fitting
+    # (_, _, R_axis, Z_axis, _), _ = fit_peak(solver.psi_i_plasma, solver.grid, init_guess=[1,1,0.65,0,0], func=paraboloid)
+    # ax.scatter(
+    #     R_axis, Z_axis,
+    #     marker = "+", color = "black", label= "Paraboloid"
+    # )
+    # # endregion
+
+    # # region test gaussian fitting
+    # (_, _, _, R_axis, Z_axis, _), _ = fit_peak(solver.psi_i_plasma, solver.grid, init_guess=[10,0.05,0.05,0.65,0.0,0.0], func=gaussian)
+    # ax.scatter(
+    #     R_axis, Z_axis,
+    #     marker = "o", color = "green", label= "Gaussian"
+    # )
+    # endregion
+    ax.legend()
+    plt.show()
+
+    # region compare result in time series
+    time_series = np.linspace(0,440,100)
+
+    results = []
+    grid = solver.grid
+
+    for t in tqdm(time_series):
+        solver.update_params(new_time=t / 1000.0)
+
+        solver.picard_optimization(
+            prev_R=solver.R_center_vessel,
+            prev_Z=solver.Z_center_vessel,
+            verbose=False,
+        )
+
+        psi = solver.psi_i_plasma
+
+        # Naive peak
+        R_naive, Z_naive = naive_peak(psi, grid)
+
+        # Newton (initialized from naive)
+        R_newton, Z_newton = newton_peak(
+            psi, grid,
+            X0=(R_naive, Z_naive)
+        )
+
+        # # Paraboloid fit
+        # (_, _, R_para, Z_para, _), _ = fit_peak(
+        #     psi,
+        #     grid,
+        #     init_guess=[1, 1, R_naive, Z_naive, psi.max()],
+        #     func=paraboloid,
+        # )
+
+        # # Gaussian fit
+        # (_, _, _, R_gauss, Z_gauss, _), _ = fit_peak(
+        #     psi,
+        #     grid,
+        #     init_guess=[
+        #         psi.max() - psi.min(),  # amplitude
+        #         0.05,                   # sigma_R
+        #         0.05,                   # sigma_Z
+        #         R_naive,
+        #         Z_naive,
+        #         psi.min(),              # offset
+        #     ],
+        #     func=gaussian,
+        # )
+
+        results.append({
+            "time": t,
+            "R_naive": R_naive,
+            "Z_naive": Z_naive,
+            "R_newton": R_newton,
+            "Z_newton": Z_newton,
+            # "R_paraboloid": R_para,
+            # "Z_paraboloid": Z_para,
+            # "R_gaussian": R_gauss,
+            # "Z_gaussian": Z_gauss,
+        })
+
+    df = pd.DataFrame(results).set_index("time")
+
+    fig, (ax_R, ax_Z) = plt.subplots(
+        2, 1,
+        figsize=(8, 6),
+        sharex=True,
+        constrained_layout=True,
+    )
+
+    # R-axis comparison
+    df.filter(like="R_").plot(ax=ax_R)
+    ax_R.set_ylabel(r"$R_{\rm axis}$")
+    ax_R.set_title("Comparison of Magnetic Axis Estimation Methods")
+    ax_R.grid(True)
+    ax_R.legend(title="Method")
+
+    # Z-axis comparison
+    df.filter(like="Z_").plot(ax=ax_Z)
+    ax_Z.set_xlabel("Iteration")
+    ax_Z.set_ylabel(r"$Z_{\rm axis}$")
+    ax_Z.grid(True)
+    ax_Z.legend(title="Method")
+
+    plt.show()
+    # endregion
