@@ -275,6 +275,8 @@ class PlasmaModel:
         toroidal_effect = np.tensordot(beta_arr, computed_toroidal_basis, axes=(0,0))
 
         J_phi[inside_plasma] = pressure_effect + toroidal_effect
+
+        # J_phi = np.clip(J_phi, 0.0, None)
         
         return J_phi
     
@@ -409,8 +411,7 @@ class PlasmaModel:
             self.A_weighted = A_reg
             self.b_weighted = b_reg
         else:
-            U, *_ = lstsq(A_weighted, b_weighted)
-        
+            U, *_ = np.linalg.lstsq(A_weighted, b_weighted, rcond=-1)
         popt = {
             **{f'alpha{i+1}': U[i] for i in range(self.num_pressure_basis)},
             **{f'beta{i+1}': U[i + self.num_pressure_basis] for i in range(self.num_toroidal_basis)}
