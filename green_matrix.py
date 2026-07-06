@@ -106,3 +106,63 @@ if __name__ == "__main__":
     gm = GreenMatrixGenerator()
     br, bz = gm.b_field_green(R_s=0.5, z_s=0.0, R_d=0.0, z_d=0.0)
     print(f"Sanity Check - B-field at center of a 0.5m ring: Bz = {bz:.2e} T/A (Expected: 1.26e-06)")
+
+
+# TODO: implement vectorized functions listed below
+
+def b_field_green(R_s, z_s, R_d, z_d):
+
+    singular = np.isclose(R_s, R_d) & np.isclose(z_s, z_d)
+    axis = np.isclose(R_d, 0.0) & ~singular
+
+    z_diff = z_d - z_s
+
+    alpha2 = (R_s - R_d)**2 + z_diff**2
+    beta2  = (R_s + R_d)**2 + z_diff**2
+
+    k2 = 4 * R_s * R_d / beta2
+
+    K = ellipk(k2)
+    E = ellipe(k2)
+
+    const = mu_0 / (2 * np.pi * np.sqrt(beta2))
+
+    Gb_z = const * (
+        K + E * (R_s**2 - R_d**2 - z_diff**2) / alpha2
+    )
+
+    Gb_r = const * (z_diff / R_d) * (
+        -K + E * (R_s**2 + R_d**2 + z_diff**2) / alpha2
+    )
+
+    # axis correction
+    Gb_r = np.where(axis, 0.0, Gb_r)
+
+    Gb_z = np.where(
+        axis,
+        mu_0 * R_s**2 /
+        (2 * (R_s**2 + z_diff**2)**1.5),
+        Gb_z
+    )
+
+    # singularity correction
+    Gb_r = np.where(singular, np.nan, Gb_r)
+    Gb_z = np.where(singular, np.nan, Gb_z)
+
+    return Gb_r, Gb_z
+
+def green_matrix(R_d, Z_d, grid):
+    mu0 = 4*np.pi*1e-7
+    
+    R, Z = grid.R, grid.Z
+    
+    k2 = 4*R*R_d/((R + R_d)**2 + (Z - Z_d)**2)
+    # Avoid numerical issues at k2=1
+    k2 = np.clip(k2)
+    k = np.sqrt(k2)
+    
+    term1 = mu0 * np.sqrt(R*R_d)/k
+    term2 = (2-k2)*ellipk(k2) - 2*ellipe(k2)
+    
+    G_matrix = term1 * term2
+    return G_matrix
