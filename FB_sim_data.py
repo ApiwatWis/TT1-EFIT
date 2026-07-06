@@ -2,6 +2,7 @@ from tt1_data_handling import TT1Machine
 from EFIT import EFIT
 from CC_vacuum_validator import calc_signal
 from plasma_model import PlasmaModel
+from green_matrix import b_field_green
 
 import numpy as np
 from matplotlib import pyplot as plt
@@ -78,17 +79,8 @@ def simulate_signal(
         # Flux loop signals
         flux_signal = []
 
-        for R_d, Z_d in solver.flux_pos:
-
-            G = psi_green_matrix(
-                R_d,
-                Z_d,
-                solver.grid,
-            )
-
-            flux_signal.append(
-                np.sum(G * J_scaled * dA)
-            )
+        g_flux = solver._cal_G_flux()
+        for g in g_flux: flux_signal.append(np.sum(g*J_scaled*dA))
 
         # B-probe signals
         bprobe_signal = []
@@ -121,69 +113,6 @@ def simulate_signal(
             result[f"GBP{j+1}T"].append(signal)
 
     return pd.DataFrame(result)
-
-def b_field_green(R_s, z_s, R_d, z_d):
-    """
-    Vectorized computation of magnetic signal at each magnetic probes
-    """
-
-    singular = np.isclose(R_s, R_d) & np.isclose(z_s, z_d)
-    axis = np.isclose(R_d, 0.0) & ~singular
-
-    z_diff = z_d - z_s
-
-    alpha2 = (R_s - R_d)**2 + z_diff**2
-    beta2  = (R_s + R_d)**2 + z_diff**2
-
-    k2 = 4 * R_s * R_d / beta2
-
-    K = ellipk(k2)
-    E = ellipe(k2)
-
-    const = mu_0 / (2 * np.pi * np.sqrt(beta2))
-
-    Gb_z = const * (
-        K + E * (R_s**2 - R_d**2 - z_diff**2) / alpha2
-    )
-
-    Gb_r = const * (z_diff / R_d) * (
-        -K + E * (R_s**2 + R_d**2 + z_diff**2) / alpha2
-    )
-
-    # axis correction
-    Gb_r = np.where(axis, 0.0, Gb_r)
-
-    Gb_z = np.where(
-        axis,
-        mu_0 * R_s**2 /
-        (2 * (R_s**2 + z_diff**2)**1.5),
-        Gb_z
-    )
-
-    # singularity correction
-    Gb_r = np.where(singular, np.nan, Gb_r)
-    Gb_z = np.where(singular, np.nan, Gb_z)
-
-    return Gb_r, Gb_z
-
-def psi_green_matrix(R_d, Z_d, grid):
-    """
-    Vectorized calculation of green matrix for poloidal flux
-    """
-    mu0 = 4*np.pi*1e-7
-    
-    R, Z = grid.R, grid.Z
-    
-    k2 = 4*R*R_d/((R + R_d)**2 + (Z - Z_d)**2)
-    # Avoid numerical issues at k2=1
-    k2 = np.clip(k2)
-    k = np.sqrt(k2)
-    
-    term1 = mu0 * np.sqrt(R*R_d)/k
-    term2 = (2-k2)*ellipk(k2) - 2*ellipe(k2)
-    
-    G_matrix = term1 * term2
-    return G_matrix
 
 # --- Define plotting functions ---
 def plot_kinematics(df: pd.DataFrame):
@@ -356,9 +285,57 @@ def save_txt_signal(time: pd.Series, signal: pd.Series, sim_num, signal_name, tx
     return
     
 if __name__ == "__main__":
+
+   # region --- Define simulation parameters ---
+
+    # # compare simulation to TFM or not
+    # compare_TFM = False
+    # tfm_path = 'tfm_df.csv'
+
+    # define shot and run number
+    shot_number, run_number = 1641, 1003
+
+    # defined indices of tangential probe and flux loop  to use
+    bprobe_indices = list(range(12))
+    loop_indices = list(range(5))
+
+    # deine discrete time points to do simulation (in seconds)
+    time_series = pd.Series(np.linspace(0, 440, 200) / 1000.0)
+
+    # define simulation number
+    sim_num = 5
+    save_path = os.path.join('exp_data', 'sim', str(sim_num))
+    os.makedirs(name=save_path, exist_ok=True)
+
+    # --- Define plasma kinematics ---
+
+    Ip = np.ones_like(time_series) * 100000.0
+
+    R_axis = (
+        0.1* np.sin(
+            2 * np.pi * (time_series)
+            / (time_series.iloc[-1])
+        ) + 0.65
+    )
+
+    Z_axis = -1 * (
+        0.1 * np.sin(
+            1.5 * np.pi * (time_series)
+            / (time_series.iloc[-1])
+        )
+    )
+
+    a_minor = np.ones_like(time_series) * 0.12
+
+    # combine kinematics data into dataframe
+    df_params = pd.DataFrame(data={
+        "time": time_series, "R0": R_axis, "Z0":Z_axis, "a_minor":a_minor, "Ip": Ip
+    })
+    # endregion
+
     # region Instantiate EFIT
     tt1 = TT1Machine(shot=shot_number, run=run_number)
-    solver = EFIT(tt1, flux_loop_indices=loop_indices, probe_indices=bprobe_indices)
+    solver = EFIT(tt1)
 
     # endregion
 
@@ -397,48 +374,48 @@ if __name__ == "__main__":
     plt.close()
     # endregion
 
-    # region compare to the Toroidal Filament Model (TFM)
+    # # region compare to the Toroidal Filament Model (TFM)
 
-    # load TFM data
-    df_tfm = pd.read_csv(tfm_path)
+    # # load TFM data
+    # df_tfm = pd.read_csv(tfm_path)
 
-    # region compare defined parameters
-    fig_param, ax_param = plot_kinematics(df_params)
+    # # region compare defined parameters
+    # fig_param, ax_param = plot_kinematics(df_params)
 
-    ax_param[0].plot(df_tfm["Time step"]*1000.0, df_tfm["R0"], color = "red", label = "defined TFM", ls = "--")
-    ax_param[1].plot(df_tfm["Time step"]*1000.0, df_tfm["Z0"], color = "red", label = "defined TFM", ls = "--")
-    ax_param[-1].plot(df_tfm["Time step"]*1000.0, df_tfm["Ip"], color = "red", label="defined TFM", ls = "--")
+    # ax_param[0].plot(df_tfm["Time step"]*1000.0, df_tfm["R0"], color = "red", label = "defined TFM", ls = "--")
+    # ax_param[1].plot(df_tfm["Time step"]*1000.0, df_tfm["Z0"], color = "red", label = "defined TFM", ls = "--")
+    # ax_param[-1].plot(df_tfm["Time step"]*1000.0, df_tfm["Ip"], color = "red", label="defined TFM", ls = "--")
 
-    for ax in ax_param: ax.legend()
+    # for ax in ax_param: ax.legend()
 
-    fig_param.suptitle("Defined plasma's kinematics for EFIT and TFM")
-    fig_param.savefig(os.path.join(save_path, "paramCompare"))
-    # endregion
+    # fig_param.suptitle("Defined plasma's kinematics for EFIT and TFM")
+    # fig_param.savefig(os.path.join(save_path, "paramCompare"))
+    # # endregion
 
-    # region compare GBPT signal
-    probe_cols = [f"GBP{i}T" for i in range(1, 13)]
+    # # region compare GBPT signal
+    # probe_cols = [f"GBP{i}T" for i in range(1, 13)]
 
-    fig_bprobe, ax_bprobe = plot_bprobe(df_sim, label='sim')
-    for ax, col in zip(ax_bprobe.flatten(), probe_cols): #assume matching columns name between EFIT and TFM
+    # fig_bprobe, ax_bprobe = plot_bprobe(df_sim, label='sim')
+    # for ax, col in zip(ax_bprobe.flatten(), probe_cols): #assume matching columns name between EFIT and TFM
 
-        ax.plot(df_tfm["Time step"]*1000.0, df_tfm[col], color = "red", label = "TFM", ls = "--")
+    #     ax.plot(df_tfm["Time step"]*1000.0, df_tfm[col], color = "red", label = "TFM", ls = "--")
 
-        ax.set_title(col)
-        ax.grid()
-        ax.legend()
+    #     ax.set_title(col)
+    #     ax.grid()
+    #     ax.legend()
 
-    # remove duplicate legends
-    for ax in ax_bprobe.flatten():
-        handles, labels = ax.get_legend_handles_labels()
-        by_label = dict(zip(labels, handles))
-        ax.legend(by_label.values(), by_label.keys())
+    # # remove duplicate legends
+    # for ax in ax_bprobe.flatten():
+    #     handles, labels = ax.get_legend_handles_labels()
+    #     by_label = dict(zip(labels, handles))
+    #     ax.legend(by_label.values(), by_label.keys())
 
-    fig_bprobe.suptitle("")
-    plt.tight_layout()
-    fig_bprobe.savefig(os.path.join(save_path, "bprobeCompare"))
-    # endregion
+    # fig_bprobe.suptitle("")
+    # plt.tight_layout()
+    # fig_bprobe.savefig(os.path.join(save_path, "bprobeCompare"))
+    # # endregion
 
-    # endregion
+    # # endregion
 
     # region convert to txt
 
@@ -488,51 +465,3 @@ if __name__ == "__main__":
     # endregion
 
     # endregion
-
-if __name__ == '__main__':
-
-    # --- Define simulation parameters ---
-
-    # compare simulation to TFM or not
-    compare_TFM = False
-    tfm_path = 'tfm_df.csv'
-
-    # define shot and run number
-    shot_number, run_number = 1641, 1003
-
-    # defined indices of tangential probe and flux loop  to use
-    bprobe_indices = list(range(12))
-    loop_indices = list(range(5))
-
-    # deine discrete time points to do simulation (in seconds)
-    time_series = pd.Series(np.linspace(0, 440, 200) / 1000.0)
-
-    # define simulation number
-    sim_num = 2
-    save_path = os.path.join('exp_data', 'sim', str(sim_num))
-    os.makedirs(name=save_path, exist_ok=False)
-
-    # --- Define plasma kinematics ---
-
-    Ip = np.ones_like(time_series) * 100000.0
-
-    R_axis = (
-        0.1* np.sin(
-            2 * np.pi * (time_series)
-            / (time_series.iloc[-1])
-        ) + 0.65
-    )
-
-    Z_axis = -1 * (
-        0.1 * np.sin(
-            1.5 * np.pi * (time_series)
-            / (time_series.iloc[-1])
-        )
-    )
-
-    a_minor = np.ones_like(time_series) * 0.12
-
-    # combine kinematics data into dataframe
-    df_params = pd.DataFrame(data={
-        "time": time_series, "R0": R_axis, "Z0":Z_axis, "a_minor":a_minor, "Ip": Ip
-    })

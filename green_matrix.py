@@ -111,6 +111,7 @@ if __name__ == "__main__":
 # TODO: implement vectorized functions listed below
 
 def b_field_green(R_s, z_s, R_d, z_d):
+    mu_0 = 4 * np.pi * 1e-7
 
     singular = np.isclose(R_s, R_d) & np.isclose(z_s, z_d)
     axis = np.isclose(R_d, 0.0) & ~singular

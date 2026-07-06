@@ -38,7 +38,6 @@ def plot_crossection(
 
 ### EFIT class ###
 
-# TODO: add psi_plasma extraction
 class EFIT:
     """
     Central class for equilibrium reconstruction that coordinates and integrates
@@ -449,6 +448,7 @@ class EFIT:
 
         # superposition the vacuum flux and plasma flux
         self.psi_i_plasma = psi_plasma
+        self.psi_init_plasma = psi_plasma
 
         for iteration in range(self.max_iterations):
 
