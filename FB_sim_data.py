@@ -15,6 +15,9 @@ from scipy.constants import mu_0
 from datetime import datetime
 from pathlib import Path
 import shutil
+import subprocess
+from tqdm import tqdm
+
 
 # --- Define computation function ---
 def simulate_signal(
@@ -49,8 +52,7 @@ def simulate_signal(
 
     dA = solver.grid.dr * solver.grid.dz
 
-    for _, row in df_params.iterrows():
-
+    for _, row in tqdm(df_params.iterrows(), total=len(df_params), desc="Simulating signal"):
         Ip = row["Ip"]
         R_center = row["R0"]
         Z_center = row["Z0"]
@@ -284,6 +286,127 @@ def save_txt_signal(time: pd.Series, signal: pd.Series, sim_num, signal_name, tx
     
     return
     
+# --- convert to IMAS and add data to exp_data directory ---
+
+import os
+import shutil
+import subprocess
+
+
+def cvt_IMAS(
+    output_path,
+    shot,
+    mapping_path,
+    run=1003,
+    reference_shot=969,
+    reference_run=1004,
+    public_root=os.path.join(os.path.expanduser("~"), "public"),
+):
+    """
+    Convert an existing TT1 experimental shot into an IMAS database.
+
+    Parameters
+    ----------
+    output_path : str
+        Directory where the final IMAS shot directory will be copied.
+    shot : int
+        Shot number.
+    run : int, optional
+        Run number (default: 1004).
+    reference_shot : int, optional
+        Reference shot containing the machine configuration.
+    reference_run : int, optional
+        Reference run containing the machine configuration.
+    public_root : str, optional
+        Root directory containing the IMAS database.
+
+    Returns
+    -------
+    str
+        Path to the copied IMAS directory.
+    """
+
+    # ------------------------------------------------------------------
+    # Step 1: Create TT1_MD directory from the reference run
+    # ------------------------------------------------------------------
+    ref_run_dir = os.path.join(
+        public_root,
+        "imasdb",
+        "TT1_MD",
+        "4",
+        str(reference_shot),
+        str(reference_run),
+    )
+
+    dst_run_dir = os.path.join(
+        public_root,
+        "imasdb",
+        "TT1_MD",
+        "4",
+        str(shot),
+        str(run),
+    )
+
+    if not os.path.isdir(ref_run_dir):
+        raise FileNotFoundError(f"Reference directory not found:\n{ref_run_dir}")
+
+    print("Copying reference IMAS directory...")
+
+    shutil.copytree(
+        ref_run_dir,
+        dst_run_dir,
+        dirs_exist_ok=True,
+    )
+
+    # ------------------------------------------------------------------
+    # Step 2: Run mapping script
+    # ------------------------------------------------------------------
+    print("Converting to .h5")
+
+    subprocess.run(
+        [
+            "python",
+            mapping_path,
+            "--shots",
+            str(shot),
+        ],
+        check=True,
+    )
+
+    # ------------------------------------------------------------------
+    # Step 3: Copy final TT1 output
+    # ------------------------------------------------------------------
+    final_shot_dir = os.path.join(
+        public_root,
+        "imasdb",
+        "TT1",
+        "4",
+        str(shot),
+    )
+
+    if not os.path.exists(final_shot_dir):
+        raise FileNotFoundError(
+            f"Expected IMAS output not found:\n{final_shot_dir}"
+        )
+
+    os.makedirs(output_path, exist_ok=True)
+
+    dst_output = os.path.join(output_path)
+
+    print("Copying final IMAS structure...")
+
+    shutil.copytree(
+        final_shot_dir,
+        dst_output,
+        dirs_exist_ok=True,
+    )
+
+    print("Done.")
+
+    print("IMAS data saved to ", dst_output)
+
+    return dst_output
+
 if __name__ == "__main__":
 
    # region --- Define simulation parameters ---
@@ -303,7 +426,7 @@ if __name__ == "__main__":
     time_series = pd.Series(np.linspace(0, 440, 200) / 1000.0)
 
     # define simulation number
-    sim_num = 5
+    sim_num = 6
     save_path = os.path.join('exp_data', 'sim', str(sim_num))
     os.makedirs(name=save_path, exist_ok=True)
 
@@ -312,13 +435,13 @@ if __name__ == "__main__":
     Ip = np.ones_like(time_series) * 100000.0
 
     R_axis = (
-        0.1* np.sin(
+        -0.1* np.sin(
             2 * np.pi * (time_series)
             / (time_series.iloc[-1])
         ) + 0.65
     )
 
-    Z_axis = -1 * (
+    Z_axis = 1 * (
         0.1 * np.sin(
             1.5 * np.pi * (time_series)
             / (time_series.iloc[-1])
@@ -374,49 +497,6 @@ if __name__ == "__main__":
     plt.close()
     # endregion
 
-    # # region compare to the Toroidal Filament Model (TFM)
-
-    # # load TFM data
-    # df_tfm = pd.read_csv(tfm_path)
-
-    # # region compare defined parameters
-    # fig_param, ax_param = plot_kinematics(df_params)
-
-    # ax_param[0].plot(df_tfm["Time step"]*1000.0, df_tfm["R0"], color = "red", label = "defined TFM", ls = "--")
-    # ax_param[1].plot(df_tfm["Time step"]*1000.0, df_tfm["Z0"], color = "red", label = "defined TFM", ls = "--")
-    # ax_param[-1].plot(df_tfm["Time step"]*1000.0, df_tfm["Ip"], color = "red", label="defined TFM", ls = "--")
-
-    # for ax in ax_param: ax.legend()
-
-    # fig_param.suptitle("Defined plasma's kinematics for EFIT and TFM")
-    # fig_param.savefig(os.path.join(save_path, "paramCompare"))
-    # # endregion
-
-    # # region compare GBPT signal
-    # probe_cols = [f"GBP{i}T" for i in range(1, 13)]
-
-    # fig_bprobe, ax_bprobe = plot_bprobe(df_sim, label='sim')
-    # for ax, col in zip(ax_bprobe.flatten(), probe_cols): #assume matching columns name between EFIT and TFM
-
-    #     ax.plot(df_tfm["Time step"]*1000.0, df_tfm[col], color = "red", label = "TFM", ls = "--")
-
-    #     ax.set_title(col)
-    #     ax.grid()
-    #     ax.legend()
-
-    # # remove duplicate legends
-    # for ax in ax_bprobe.flatten():
-    #     handles, labels = ax.get_legend_handles_labels()
-    #     by_label = dict(zip(labels, handles))
-    #     ax.legend(by_label.values(), by_label.keys())
-
-    # fig_bprobe.suptitle("")
-    # plt.tight_layout()
-    # fig_bprobe.savefig(os.path.join(save_path, "bprobeCompare"))
-    # # endregion
-
-    # # endregion
-
     # region convert to txt
 
     # region plasma signal
@@ -464,4 +544,48 @@ if __name__ == "__main__":
             )
     # endregion
 
+    # endregion
+
+    # region convert to IMAS
+    mapping_path = os.path.join(
+        os.path.expanduser("~"), 
+        "Projects", "TT1", "TT1-IMAS-Mapping", "mapping", "AB_MapExpData.py"
+    )
+    cvt_IMAS(
+        output_path=os.path.join('exp_data', str(sim_num)),
+        shot = sim_num,
+        mapping_path=mapping_path,
+    )
+
+    # region compare IMAS data to original data
+
+    tt1 = TT1Machine(shot=sim_num, run=1003)
+    tt1.load_discharge()
+
+    # flux loop signal
+    fig, axs = plt.subplots(5,1)
+    for i, ax in enumerate(axs):
+        ax.plot(df_sim['time'], df_sim[f'flux_loop{i+1}'], label='raw')
+
+        time_imas = tt1.magnetics.flux_loop[i].measure.time
+        data_imas = tt1.magnetics.flux_loop[i].measure.data
+
+        ax.plot(time_imas, data_imas, label='imas')
+
+    plt.show()
+    fig.clf()
+
+    # magnetic probe signal
+    fig, axs = plt.subplots(12,1)
+    for i, ax in enumerate(axs):
+        ax.plot(df_sim['time'], df_sim[f'GBP{i+1}T'], label = 'raw')
+
+        time_imas = tt1.magnetics.b_field_pol_probe[i].measure.time
+        data_imas = tt1.magnetics.b_field_pol_probe[i].measure.data
+
+        ax.plot(time_imas, data_imas, label='imas')
+
+    plt.show()
+    fig.clf()
+    # endregion
     # endregion
