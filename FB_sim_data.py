@@ -505,11 +505,11 @@ if __name__ == "__main__":
 
     name_conversion = {
         **{f'GBP{i}T': f'GBP{i}T' for i in range(1,13)},
-        'flux_loop1':"F1",
-        'flux_loop2':"F4",
-        'flux_loop3':"F3",
-        'flux_loop4':"F0",
-        'flux_loop5':"F2",
+        'flux_loop1':"F0",
+        'flux_loop2':"F1",
+        'flux_loop3':"F2",
+        'flux_loop4':"F3",
+        'flux_loop5':"F4",
         'Ip': 'IP1'
     }
     for signal_name in signal_order + ["Ip"]:
