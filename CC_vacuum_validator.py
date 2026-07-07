@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 from tqdm import tqdm
 import pandas as pd
 import os
+from scipy.interpolate import interp1d
 
 from tt1_data_handling import TT1Machine
 from green_matrix import GreenMatrixGenerator
@@ -23,7 +24,23 @@ shot_lst = [
     if not any(c.isalpha() for c in num)
 ]
 
-def calc_signal(time_series:pd.Series, solver:EFIT):
+def calc_discharge(time_series: np.ndarray[float], plasma_current: np.ndarray[float], discharge_current: float = 2000) -> float:
+    """
+    Interpolation function to find discharge time
+    """
+    assert len(time_series) == len(plasma_current), "Unmatched shape between time_series and plasma_current arrays" 
+
+    if (np.min(plasma_current) < discharge_current) and (discharge_current < np.max(plasma_current)):
+        f = interp1d(plasma_current, time_series)
+        t_discharge = float(f(discharge_current))
+
+    else:
+        print(f"\033[91mNo plasma discharge in shot {shot_number}\033[0m")
+        t_discharge = np.max(time_series)
+
+    return t_discharge
+
+def calc_signal(time_series:np.ndarray, solver:EFIT):
     # dictionary to store result
     result = {
         **{f"GBP{i}T": [] for i in range(1,12+1)},
@@ -49,11 +66,14 @@ def calc_signal(time_series:pd.Series, solver:EFIT):
             result[f"flux_loop{i+1}"].append(flux_loop_signal[i])
 
     return pd.DataFrame({
-        "time": time_series.values,
+        "time": time_series,
         **result
     })
 
 if __name__ == "__main__":
+    import pickle
+    import shutil
+
     for shot_number in shot_lst:
         # region setup
 
@@ -65,14 +85,20 @@ if __name__ == "__main__":
         bprobe_indices = list(range(0,num_bprobe))
 
         solver = EFIT(tt1)
-        solver._cal_G_coils_matrix()
+        with open("G_coils_matrix/1641.pkl", "rb") as f:
+            solver.G_coils_matrix = pickle.load(f)
 
         # setup path to save results
         save_path = os.path.join("mulfunctionAnalysis0", str(shot_number))
-        os.makedirs(save_path, exist_ok=True)
+        # Remove any existing results
+        if os.path.exists(save_path):
+            shutil.rmtree(save_path)
 
-        # limiting plot parameters
-        x_min, x_max = None, None
+        # Create a fresh directory
+        os.makedirs(save_path)
+
+        # limiting x axis parameters
+        x_min, x_max = 0.0, calc_discharge(tt1.magnetics.ip[0].time, tt1.magnetics.ip[0].data) * 1000.0
 
         # endregion
 
@@ -108,10 +134,33 @@ if __name__ == "__main__":
         df_bprobe = pd.DataFrame(bprobe_meas)
         # endregion
 
-        # --- Use experimental time stepping for simulation ---
-        time_series = df_bprobe["time"][::(df_bprobe.shape[0] // num_step)] / 1000.0
+        # -------------------------------------------------------------------------
+        # region Restrict all analysis to the plasma discharge interval
+        # -------------------------------------------------------------------------
+
+        # Keep only measurements up to the discharge time
+        df_flux = (
+            df_flux[df_flux["time"] <= x_max]
+            .reset_index(drop=True)
+        )
+
+        df_bprobe = (
+            df_bprobe[df_bprobe["time"] <= x_max]
+            .reset_index(drop=True)
+        )
+
+        # Use experimental time stepping for simulation
+        step = max(1, len(df_bprobe) // num_step)
+
+        time_series = (
+            df_bprobe["time"]
+            .iloc[::step]
+            .to_numpy()
+            / 1000.0          # convert ms -> s
+        )
 
         df_calc = calc_signal(time_series, solver)
+        # endregion
 
         # region --- Flux loop validator plots ---
         fig, axes = plt.subplots(nrows=3, ncols=2, figsize=(12,12))
@@ -189,53 +238,64 @@ if __name__ == "__main__":
         plt.savefig(os.path.join(save_path, "poloidal_signal"))
         # endregion
 
-        # region --- Magnetic probe validator plots ---
-        fig, axes = plt.subplots(nrows=6, ncols=2, figsize=(12,20))
-        axes = axes.flatten()
+        # region --- Toroidal Magnetic probe validator plots ---
+        # fig, axes = plt.subplots(nrows=6, ncols=2, figsize=(12,20))
+        # axes = axes.flatten()
 
-        for i in range(num_bprobe):
-            ax = axes[i]
+        # sim_time = df_calc['time']
+        # for i in range(num_bprobe):
+        #     ax = axes[i]
 
-            col = df_bprobe.columns[i+1]
+        #     col = df_bprobe.columns[i+1]
 
-            # plot measurement data
-            ax.plot(
-                tt1.magnetics.b_field_tor_probe[i].measure.time * 1000.0,
-                tt1.magnetics.b_field_tor_probe[i].measure.data, 
-                label=f"Measured Probe {i}",
-                color=color_cycle[i % len(color_cycle)]
-                )
+        #     # plot measurement data
+        #     ax.plot(
+        #         tt1.magnetics.b_field_pol_probe[i].measure.time * 1000.0,
+        #         tt1.magnetics.b_field_pol_probe[i].measure.data, 
+        #         label=f"Measured Probe {i}",
+        #         color=color_cycle[i % len(color_cycle)]
+        #         )
             
-            ax.plot(
-                time_series * 1000.0,
-                df_calc[f"GBP{i+1}T"], 
-                label=f"Sim Probe {i} (with toroidal)", marker = "^",
-                linestyle='--', color=color_cycle[i % len(color_cycle)]
-                )
+        #     mask = sim_time <= x_max
 
-            ax.set_xlim(x_min, x_max)
-            ax.set_xlabel('Time (ms)')
-            ax.set_ylabel('Magnetic signal (Tesla)')
-            ax.set_title(f'GBP{i+1}N')
-            ax.legend(frameon=False, loc = "lower left")
-            ax.grid(True)
+        #     ax.plot(
+        #         sim_time[mask],
+        #         df_calc[f'GBP{i+1}T'][mask],
+        #         label=f"Measured Probe {i}",
+        #         color=color_cycle[i % len(color_cycle)]
+        #     )
+
+        #     ax.set_xlim(x_min, x_max)
+        #     ax.set_xlabel('Time (ms)')
+        #     ax.set_ylabel('Magnetic signal (Tesla)')
+        #     ax.set_title(f'GBP{i+1}N')
+        #     ax.legend(frameon=False, loc = "lower left")
+        #     ax.grid(True)
 
 
-        # Add a single main title for the entire figure
-        plt.suptitle(f'Shot {tt1.shot}, Run {tt1.run}: Comparison of Measured and Simulated Magnetic Signals', fontsize=16)
+        # # Add a single main title for the entire figure
+        # plt.suptitle(f'Shot {tt1.shot}, Run {tt1.run}: Comparison of Measured and Simulated Magnetic Signals', fontsize=16)
 
-        # Automatically adjust spacing to prevent overlapping labels
-        plt.tight_layout()
-        plt.subplots_adjust(top=0.96)
+        # # Automatically adjust spacing to prevent overlapping labels
+        # plt.tight_layout()
+        # plt.subplots_adjust(top=0.96)
 
-        plt.savefig(os.path.join(save_path, "toroidal_signal"))
+        # plt.savefig(os.path.join(save_path, "toroidal_signal"))
         # endregion
 
         # region --- Calculation of MSE ---
+        step_flux = max(1, len(df_flux) // num_step)
+        step_bprobe = max(1, len(df_bprobe) // num_step)
 
-        df_flux_trim = df_flux.iloc[::(df_flux.shape[0] // num_step)]
-        df_bprobe_trim = df_bprobe.iloc[::(df_flux.shape[0] // num_step)]
+        df_flux_trim = (
+            df_flux.iloc[::step_flux]
+            .reset_index(drop=True)
+        )
 
+        df_bprobe_trim = (
+            df_bprobe.iloc[::step_bprobe]
+            .reset_index(drop=True)
+        )
         fig, ax = plt.subplots(nrows=2, ncols=1, figsize=(8,6))
 
         # flux loops mean residual square
