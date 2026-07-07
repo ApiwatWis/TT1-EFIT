@@ -426,7 +426,7 @@ if __name__ == "__main__":
     time_series = pd.Series(np.linspace(0, 440, 200) / 1000.0)
 
     # define simulation number
-    sim_num = 6
+    sim_num = 8
     save_path = os.path.join('exp_data', 'sim', str(sim_num))
     os.makedirs(name=save_path, exist_ok=True)
 
@@ -435,14 +435,14 @@ if __name__ == "__main__":
     Ip = np.ones_like(time_series) * 100000.0
 
     R_axis = (
-        -0.1* np.sin(
+        0.1* np.sin(
             2 * np.pi * (time_series)
             / (time_series.iloc[-1])
         ) + 0.65
     )
 
     Z_axis = 1 * (
-        0.1 * np.sin(
+        -0.1 * np.sin(
             1.5 * np.pi * (time_series)
             / (time_series.iloc[-1])
         )

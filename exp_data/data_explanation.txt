@@ -25,6 +25,8 @@ Note:
 
 Shot number | R displacement | Z displacement | a_minor change | constant Ip
 ============================================================================
-0           |       x        |                |                |      x
-1           |                |        x       |                |      x
-2           |       x        |        x       |                |      x
+6           |       x        |                |                |      x
+7           |                |        x       |                |      x
+8           |       x        |        x       |                |      x
+
+Other simulation shots contain error
