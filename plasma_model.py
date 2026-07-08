@@ -26,14 +26,17 @@ class PlasmaModel:
         
         self.set_basis(
             pressure_basis=[
-            lambda R_in, psi_in: (R_in / self.mu0) * (1 - psi_in),
+            # lambda R_in, psi_in: (R_in / self.mu0) * (1 - psi_in),
             # lambda R_in, psi_in: (R_in / self.mu0) * (1 - psi_in)**2,
                 ],
             toroidal_basis=[
-            lambda R_in, psi_in: 1 / (self.mu0 * R_in) * (1.0 - psi_in),
+            # lambda R_in, psi_in: 1 / (self.mu0 * R_in) * (1.0 - psi_in),
             # lambda R_in, psi_in: 1 / (self.mu0 * R_in) * (1.0 - psi_in)**2,
                 ]
         )
+        # --- Regularization parameters ---
+        self.L = None # regularization matrix (high diagonal -> high penelization)
+        self.lambda_reg = None
         
         # --- debugging attributes ---
         self.A = None
@@ -346,11 +349,11 @@ class PlasmaModel:
                                       vac_flux, vac_bprobe, 
                                       G_flux, G_bprobe, 
                                       noise_flux=1.0, noise_bprobe=1.0, noise_Ip=1.0, 
-                                      option_regularization=False,
                                       ):
         """
-        Optimizes the 4 free parameters for a 2nd-order profile using weighted least-squares SVD.
-        
+        Optimizes the free profile parameters using weighted least-squares with
+        optional Tikhonov (ridge) regularization.
+
         :param grid: EquilibriumGrid object
         :param psi_n: 2D array of the current iteration's normalized flux
         :param exp_Ip: Total measured plasma current [Amperes]
@@ -358,13 +361,15 @@ class PlasmaModel:
         :param bprobe_measured: List/Array of experimental B-probe measurements
         :param vac_flux: Array of vacuum flux at the flux loops
         :param vac_bprobe: Array of vacuum magnetic field at the B-probes
-        :param G_flux: 3D Array of Green's functions for the flux loops
-        :param G_bprobe: 3D Array of Green's functions for the B-probes
+        :param G_flux: 3D array of Green's functions for the flux loops
+        :param G_bprobe: 3D array of Green's functions for the B-probes
         :param noise_flux: Estimated uncertainty for flux loops [Webers]
         :param noise_bprobe: Estimated uncertainty for B-probes [Tesla]
         :param noise_Ip: Estimated uncertainty for total plasma current [Amperes]
-        :return: Dictionary containing the optimized alpha1, alpha2, beta1, beta2
+        :return: Dictionary containing the optimized basis-function coefficients.
         """
+        if len(np.diag(self.L)) != self.num_basis:
+            raise ValueError("Unmatching shape between L and number of basis")
 
         # 1. Setup Weights (1 / sigma)
 
@@ -393,25 +398,17 @@ class PlasmaModel:
         # 5. Apply Weights and Solve using SVD
         A_weighted = A_matrix * w_total[:, np.newaxis]
         b_weighted = b_vector * w_total
-        self.A_weighted = A_weighted
-        self.b_weighted = b_weighted
+        self.A_weighted, self.b_weighted = A_weighted, b_weighted
         
-        if option_regularization:
-            # Tikhonov Regularization (Ridge Penalty) to prevent overfitting and improve stability
-            # lambda_reg controls the strength of the penalty.             
-            lambda_reg = 1e-5 
-            
-            # Append a scaled 4x4 identity matrix to A, and 4 zeros to b
-            A_reg = np.vstack([A_weighted, lambda_reg * np.eye(4)])
-            b_reg = np.concatenate([b_weighted, np.zeros(4)])
+        # 6. Tikhonov Regularization (Ridge Penalty) to prevent overfitting and improve stability
+        # lambda_reg controls the strength of the penalty.     
+        A_reg = np.vstack([A_weighted, self.lambda_reg * self.L])
+        b_reg = np.concatenate([b_weighted, np.zeros(self.num_basis)])
 
-            # Solve using the regularized matrices
-            U, residuals, rank, singular_values = np.linalg.lstsq(A_reg, b_reg, rcond=None)
+        self.A_reg, self.b_reg = A_reg, b_reg
 
-            self.A_weighted = A_reg
-            self.b_weighted = b_reg
-        else:
-            U, *_ = np.linalg.lstsq(A_weighted, b_weighted, rcond=-1)
+        # 7. least square on regularized matrix
+        U, *_ = np.linalg.lstsq(A_reg, b_reg, rcond=-1)
         popt = {
             **{f'alpha{i+1}': U[i] for i in range(self.num_pressure_basis)},
             **{f'beta{i+1}': U[i + self.num_pressure_basis] for i in range(self.num_toroidal_basis)}

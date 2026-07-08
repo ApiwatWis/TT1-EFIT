@@ -420,7 +420,7 @@ class EFIT:
         return loss_flux + loss_bprobe + loss_Ip
 
     ### Main picard optimizer function ###
-    def picard_optimization(self, prev_R, prev_Z, verbose = True, save_path = None):
+    def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
         self._check_existance(self.snapshot)
         
         # --- prepare parameters ---
