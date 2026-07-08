@@ -116,8 +116,8 @@ class EFIT:
         ### EFIT parameters ###
 
         # optmization parameters
-        self.max_iterations: int = 2000
-        self.tolerance: float = 1e-4
+        self.max_iterations: int = 100
+        self.tolerance: float = 1e-3
         self.mixing_fraction: float = 0.5
 
         self.noise_flux = lambda exp_flux: (
