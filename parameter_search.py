@@ -2,6 +2,7 @@ import numpy as np
 from matplotlib import pyplot as plt
 import pickle
 from tqdm import tqdm
+import os
 
 from EFIT import EFIT
 from tt1_data_handling import TT1Machine
@@ -29,7 +30,7 @@ def calc_displacement_series(solver: EFIT, time_arr: np.ndarray, lambda_reg: flo
         curr_time = time_arr[idx]
         
         # update diagnostic signal to new time step
-        solver.update_params(new_time = curr_time / 1000.0)
+        solver.update_params(new_time = curr_time)
 
         # check displacement condition
         prev_displacement = np.sqrt((prev_R - solver.R_center_vessel)**2 + (prev_Z - solver.Z_center_vessel)**2)
@@ -47,25 +48,35 @@ def calc_displacement_series(solver: EFIT, time_arr: np.ndarray, lambda_reg: flo
     
     return displacement_result
 
+
 def perturb_reg(lambda_reg: float, L: np.ndarray):
     params = np.concatenate([
-        [lambda_reg], L.diagonal()
-        ])
+        [lambda_reg], L.flatten()
+    ])
 
     # random index variable to perturb
-    idx = np.random.randint(low=0, high=len(params))
+
+    # if all of L are zero don't perturb lambda_reg
+    if np.all(L == 0):
+        idx = np.random.randint(low=1, high=len(params))
+    else:
+        idx = np.random.randint(low=0, high=len(params))
 
     # perturb by random fraction to params[idx]
-    params[idx] += params[idx] * np.random.uniform(-0.1,0.1)
+    if params[idx] == 0.0 and idx >= 1:
+        params[idx] += np.random.uniform(-10, 10)
+    else:
+        params[idx] += params[idx] * np.random.uniform(-100, 100)
 
     pert_lambda_reg = params[0]
-    pert_L = np.diag(params[1:])
+    pert_L = params[1:].reshape(L.shape)
 
     return pert_lambda_reg, pert_L
 
 if __name__ == "__main__":
     # region --- Setup EFIT solver class ---
-    tt1 = TT1Machine(shot=1641, run=1003)
+    shot_number = 1641
+    tt1 = TT1Machine(shot=shot_number, run=1003)
     solver = EFIT(tt1)
 
     # --- load green matrix ---
@@ -106,40 +117,121 @@ if __name__ == "__main__":
     # endregion
 
     # region --- Load result from Toroidal Filament Model ---
+    t_min, t_max = 340e-3, 420e-3  # minimum and maximum time flag to consider
+    n_rows = 20     # number of rows in X_tfm to keep
 
-    X_tfm = np.column_stack((
-        np.linspace(0, 10, 10),
-        np.zeros((10, 2))
-    ))    
+    TFM_data = np.loadtxt(fname="TFM.csv", skiprows=1, delimiter=",")
+    X_tfm = np.column_stack([TFM_data[:,0] * 1e-3, TFM_data[:,2] + 0.65, TFM_data[:,3]])
+
+    # keep only specific times
+    X_tfm = X_tfm[(t_min<X_tfm[:,0]) & (X_tfm[:,0] < t_max)]
+
+    # select n equally spaced rows
+    indices = np.linspace(0, len(X_tfm)-1, n_rows, dtype=int)
+    X_tfm = X_tfm[indices]
     # endregion
 
     # region --- Regularization parameters Hill climbing ---
-    hill_iteration = 5
+    hill_iteration = 4000
 
     # initialize regularization parameters
-    best_lambda = 1e-5
-    best_L = np.diag(np.ones(solver.plasma.num_basis))
+    best_lambda = 2.0341e-9
+    best_L = np.diag((0.275,-68.092,0.005))
 
-    best_score = np.inf
-    for _ in tqdm(range(hill_iteration)):
-        trial_lambda, trial_L = perturb_reg(best_lambda, best_L)
+    best_score = 4.1722e-4
 
-        X_efit = calc_displacement_series(
-            solver,
-            time_arr=X_tfm[:, 0],
-            lambda_reg=trial_lambda,
-            L=trial_L,
-        )
+    output_dir = f"hill_climb_plots/{shot_number}"
+    os.makedirs(output_dir, exist_ok=True)
+    for i in range(hill_iteration):
+        try:
+            trial_lambda, trial_L = perturb_reg(best_lambda, best_L)
 
-        score = MSE(X_efit[:, 1:], X_tfm[:, 1:])
+            X_efit = calc_displacement_series(
+                solver,
+                time_arr=X_tfm[:, 0],
+                lambda_reg=trial_lambda,
+                L=trial_L,
+            )
 
-        if score < best_score:
-            best_score = score
-            best_lambda = trial_lambda
-            best_L = trial_L
+            score = MSE(X_efit[:, 1:], X_tfm[:, 1:])
 
-    print(f"Best MSE score: {best_score}")
-    print(f"Best lambda: {best_lambda}")
+                    # Clear terminal
+            os.system("cls" if os.name == "nt" else "clear")
+
+            print(f"\033[92miteration {i}/{hill_iteration}\033[0m")
+            print(f"Current score : {score:.4e}")
+            print(f"Best score    : {best_score:.4e}")
+            print(f"trial_lambda  : {trial_lambda:.4e}")
+            print("trial_L:")
+            print(trial_L)
+            print()
+
+            if score < best_score:
+                best_score = score
+                best_lambda = trial_lambda
+                best_L = trial_L
+
+                # Convert L matrix to a nicely formatted string
+                L_str = np.array2string(
+                    trial_L,
+                    precision=3,
+                    suppress_small=True,
+                    separator=", ",
+                    max_line_width=50,
+                )
+
+                param_text = (
+                    f"Iteration: {i}\n"
+                    f"MSE: {score:.4e}\n"
+                    f"lambda = {trial_lambda:.4e}\n\n"
+                    f"L =\n{L_str}"
+                )
+
+                fig, ax = plt.subplots(2, 1, figsize=(8, 9), sharex=True)
+
+                # ΔR
+                ax[0].plot(X_tfm[:, 0] * 1e3, X_tfm[:, 1], label="TFM")
+                ax[0].plot(X_efit[:, 0] * 1e3, X_efit[:, 1], label="EFIT")
+                ax[0].set_ylabel(r"$\Delta_R$")
+                ax[0].legend()
+
+                # ΔZ
+                ax[1].plot(X_tfm[:, 0] * 1e3, X_tfm[:, 2], label="TFM")
+                ax[1].plot(X_efit[:, 0] * 1e3, X_efit[:, 2], label="EFIT")
+                ax[1].set_ylabel(r"$\Delta_Z$")
+                ax[1].set_xlabel("Time (ms)")
+                ax[1].legend()
+
+                # Write parameters on the figure
+                fig.text(
+                    0.02,
+                    0.98,
+                    param_text,
+                    ha="left",
+                    va="top",
+                    fontsize=8,
+                    family="monospace",
+                    bbox=dict(facecolor="white", alpha=0.9, edgecolor="gray"),
+                )
+
+                # Leave room at the top for the text box
+                fig.tight_layout(rect=[0, 0, 1, 0.75])
+
+                fig.savefig(
+                    os.path.join(output_dir, f"iter_{i:04d}.png"),
+                    dpi=150,
+                    bbox_inches="tight",
+                )
+
+                plt.close(fig)
+
+        except Exception as e:
+            print(f"Iteration {i} failed: {e}")
+            print(f"trial lambda_reg: {trial_lambda}")
+            print(f"trial L: {trial_L}")
+
+    print(f"Best MSE score: {best_score:.4e}")
+    print(f"Best lambda: {best_lambda:.4e}")
     print("Best L:")
     print(best_L)
     # endregion
