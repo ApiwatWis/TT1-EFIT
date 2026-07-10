@@ -1,11 +1,9 @@
-import cvxpy as cp
 import os
 from tqdm import tqdm
 import numpy as np
 import scipy.interpolate as interp
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
-from scipy.linalg import lstsq
 class PlasmaModel:
     """
     Handles the physics of the plasma current density for Grad-Shafranov.
