@@ -2,6 +2,7 @@ import numpy as np
 from matplotlib import pyplot as plt
 from tqdm import tqdm
 import os
+import warnings
 
 from scipy import interpolate as interp
 from typing import Callable
@@ -583,6 +584,8 @@ class EFIT:
                 plt.savefig(os.path.join(save_path, str(iteration)))
                 plt.close(fig)
 
+        if delta_psi_ > self.tolerance:
+            warnings.warn(f"Unable to acheive convergence at time: {self._current_time} s", RuntimeWarning)
         # add iterations to history dict
         history_dict["iteration"] = np.arange(0, iteration+1, 1)
         self.psi_total = self.psi_i_plasma + self.psi_coils
