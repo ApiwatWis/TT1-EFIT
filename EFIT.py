@@ -319,6 +319,9 @@ class EFIT:
 
     ### Magnetic probes ###
 
+    def _gbpt_projection(self, g_br, g_bz, theta):
+        return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
+    
     def _cal_bprboe(self):
         """
         Calculate vacuum magnetic field at each magnetic probes
@@ -430,7 +433,9 @@ class EFIT:
         if self.G_bprobe is None: self.G_bprobe = self._cal_G_bprobe()
         if self.vac_bprobe is None: self.vac_bprobe = self._cal_bprboe()
 
-        self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
+        if self.J_phi_scaled_init is None:
+            self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
+
         # --- extract experimental data ---
         exp_flux = np.array(self.snapshot["flux_loops"])[self.flux_loop_indices]
         exp_bprobe = np.array(self.snapshot["b_field_pol_probes"])[self.probe_indices]
@@ -581,6 +586,9 @@ class EFIT:
         # add iterations to history dict
         history_dict["iteration"] = np.arange(0, iteration+1, 1)
         self.psi_total = self.psi_i_plasma + self.psi_coils
+
+        # use final J as initial guess for future
+        self.J_phi_scaled_init = self.J_phi_scaled
 
         return history_dict
     
