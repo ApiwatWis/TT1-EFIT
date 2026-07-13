@@ -247,6 +247,9 @@ class EFIT:
 
     ### Flux loops ###
     def _cal_G_coils_matrix(self):
+        """
+        Green matrix to calculate the coils contribution to psi
+        """
         #TODO: vectorization
         # --- Pre-compute PF Coils Green's Matrix ---
         num_pf_coils = len(self.tt1.pf_active.coil)
@@ -289,8 +292,24 @@ class EFIT:
         return self.psi_coils
 
     def _cal_vacuum_flux_at_loop(self):
-        """
-        Calculate vacuum flux at specified loops
+        r"""
+        Calculate the flux loop measurements (:math:`\Psi_{\mathrm{pf}}`) caused by the vacuum signal.
+
+        The measurement is computed as
+
+        .. math::
+
+            \Psi_{\mathrm{pf}} = \psi \times I_s \times N \times 2\pi
+
+        where
+
+        - :math:`\psi` is the vacuum flux per radian,
+        - :math:`I_s` is the signal current,
+        - :math:`N` is the number of turns.
+
+        Note:
+            The factor :math:`2\pi` converts the flux from a per-radian quantity to the
+            total flux over a full revolution.
         """
         # Ensure that all required derived parameters exist
         self._check_existance(self.snapshot)
@@ -301,20 +320,42 @@ class EFIT:
                 I_s = self.snapshot['pf_currents'][pf_i]
                 turns = coil.turns
                 for elem in coil.element:
-                    self.vac_loops[k] += self.gm.psi_green(elem.r, elem.z, R_d, z_d) * I_s * turns
+                    self.vac_loops[k] += self.gm.psi_green(elem.r, elem.z, R_d, z_d) * I_s * turns * (2*np.pi)
         
         return self.vac_loops
 
     def _cal_G_flux(self):
-        """
-        Calculate Green matrix of specified flux loops
+        r"""
+        Calculate the Green's function matrix for flux loop measurements due to the
+        plasma current.
+
+        The Green's matrix is computed as
+
+        .. math::
+
+            G_{\mathrm{flux}}(R, Z)
+            =
+            G_{\psi}(R, Z; R_d, Z_d)\, 2\pi,
+
+        where
+
+        - :math:`G_{\psi}` is the Green's function for the poloidal flux per radian,
+        - :math:`(R, Z)` is a plasma grid point,
+        - :math:`(R_d, Z_d)` is the flux loop location.
+
+        The resulting matrix maps the plasma current distribution to the magnetic
+        flux measured by each flux loop.
+
+        Note:
+            The factor :math:`2\pi` converts the Green's function from a per-radian
+            quantity to the total flux over one complete toroidal revolution.
         """
 
         self.G_flux = np.zeros((len(self.flux_pos), self.grid.nr, self.grid.nz))
         for k, (R_d, z_d) in enumerate(self.flux_pos):
             for i_grid in range(self.grid.nr):
                 for j_grid in range(self.grid.nz):
-                    self.G_flux[k, i_grid, j_grid] = self.gm.psi_green(self.grid.r_1d[i_grid], self.grid.z_1d[j_grid], R_d, z_d)
+                    self.G_flux[k, i_grid, j_grid] = self.gm.psi_green(self.grid.r_1d[i_grid], self.grid.z_1d[j_grid], R_d, z_d) * (2*np.pi)
             
         return self.G_flux
 
