@@ -19,9 +19,10 @@ num_bprobe = 12
 num_step = 50 # number of time step points to consider
 
 shot_lst = [
-    int(num)
-    for num in os.listdir("./exp_data")
-    if not any(c.isalpha() for c in num)
+    # int(num)
+    # for num in os.listdir("./exp_data")
+    # if not any(c.isalpha() for c in num)
+    1641
 ]
 
 def calc_discharge(time_series: np.ndarray[float], plasma_current: np.ndarray[float], discharge_current: float = 2000) -> float:

@@ -312,7 +312,7 @@ def cvt_IMAS(
     shot : int
         Shot number.
     run : int, optional
-        Run number (default: 1004).
+        Run number (default: 1003).
     reference_shot : int, optional
         Reference shot containing the machine configuration.
     reference_run : int, optional
