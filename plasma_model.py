@@ -194,11 +194,13 @@ class PlasmaModel:
         print("Response Matrix Precomputation Complete!")
         return G_matrix
     
-    def get_plasma_response(self, grid, gm, filename="tt1_plasma_response_65x65.npy"):
+    def get_plasma_response(self, grid, gm):
         """
         Loads the precomputed Green's matrix from disk, or calculates and saves it
         if the file does not exist yet.
         """
+        filename = f"tt1_plasma_response_{grid.nr}x{grid.nz}.npy"
+
         if os.path.exists(filename):
             print(f"Loading precomputed Response Matrix from {filename}... ", end="")
             G_matrix = np.load(filename)
