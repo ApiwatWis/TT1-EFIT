@@ -189,16 +189,16 @@ def gen_plasma_response(grid: EquilibriumGrid, gm: GreenMatrixGenerator):
 
 if __name__ == '__main__':
     # Quick sanity check
-    gm = GreenMatrixGenerator()
-    br, bz = gm.b_field_green(R_s=0.5, z_s=0.0, R_d=0.0, z_d=0.0)
-    print(f"Sanity Check - B-field at center of a 0.5m ring: Bz = {bz:.2e} T/A (Expected: 1.26e-06)")
+    # gm = GreenMatrixGenerator()
+    # br, bz = gm.b_field_green(R_s=0.5, z_s=0.0, R_d=0.0, z_d=0.0)
+    # print(f"Sanity Check - B-field at center of a 0.5m ring: Bz = {bz:.2e} T/A (Expected: 1.26e-06)")
     
     grid = EquilibriumGrid(
-        r_min=0.4, r_max=0.9, nr=128,
-        z_min=-0.2, z_max=0.2, nz=128
+        r_min=0.4, r_max=0.9, nr=64,
+        z_min=-0.2, z_max=0.2, nz=64
     )
-    gm = GreenMatrixGenerator()
+    grid.print_specs()
 
-    print(f'{grid.dr=}, {grid.dz=}')
+    gm = GreenMatrixGenerator()
 
     gen_plasma_response(grid, gm)

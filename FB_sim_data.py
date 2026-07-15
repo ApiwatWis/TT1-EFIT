@@ -47,7 +47,7 @@ def simulate_signal(
     result = {
         "time": [],
         **{f"GBP{i}T": [] for i in range(1, 13)},
-        **{f"flux_loop{i}": [] for i in range(1, 6)},
+        **{f"flux_loop{i}": [] for i in range(5)},
     }
 
     dA = solver.grid.dr * solver.grid.dz
@@ -109,7 +109,7 @@ def simulate_signal(
         result["time"].append(row["time"])
 
         for j, signal in enumerate(flux_signal):
-            result[f"flux_loop{j+1}"].append(signal)
+            result[f"flux_loop{j}"].append(signal)
 
         for j, signal in enumerate(bprobe_signal):
             result[f"GBP{j+1}T"].append(signal)
@@ -162,7 +162,7 @@ def plot_flux(df_sim: pd.DataFrame, label):
         ax is the array of Axes objects.
     """
 
-    flux_cols = [f"flux_loop{i}" for i in range(1, 6)]
+    flux_cols = [f"flux_loop{i}" for i in range(5)]
 
     flux_ymin = df_sim[flux_cols].min().min()
     flux_ymax = df_sim[flux_cols].max().max()
@@ -426,7 +426,7 @@ if __name__ == "__main__":
     time_series = pd.Series(np.linspace(0, 440, 200) / 1000.0)
 
     # define simulation number
-    sim_num = 8
+    sim_num = 9
     save_path = os.path.join('exp_data', 'sim', str(sim_num))
     os.makedirs(name=save_path, exist_ok=True)
 
@@ -442,7 +442,7 @@ if __name__ == "__main__":
     )
 
     Z_axis = 1 * (
-        -0.1 * np.sin(
+        -1e-3 * np.sin(
             1.5 * np.pi * (time_series)
             / (time_series.iloc[-1])
         )
@@ -480,7 +480,7 @@ if __name__ == "__main__":
     # endregion
 
     # region Compute signal
-    signal_order = [f"GBP{i}T" for i in range(1,13)] + [f"flux_loop{i}" for i in range(1,6)]
+    signal_order = [f"GBP{i}T" for i in range(1,13)] + [f"flux_loop{i}" for i in range(5)]
     columns_order = ["time", "Ip", "R0", "Z0", "a_minor"] + signal_order
 
     df_sim = df_params.combine_first(simulate_signal(solver, df_params))[columns_order]
@@ -505,11 +505,11 @@ if __name__ == "__main__":
 
     name_conversion = {
         **{f'GBP{i}T': f'GBP{i}T' for i in range(1,13)},
-        'flux_loop1':"F0",
-        'flux_loop2':"F1",
-        'flux_loop3':"F2",
-        'flux_loop4':"F3",
-        'flux_loop5':"F4",
+        'flux_loop0':"F0",
+        'flux_loop1':"F1",
+        'flux_loop2':"F2",
+        'flux_loop3':"F3",
+        'flux_loop4':"F4",
         'Ip': 'IP1'
     }
     for signal_name in signal_order + ["Ip"]:
@@ -565,7 +565,7 @@ if __name__ == "__main__":
     # flux loop signal
     fig, axs = plt.subplots(5,1)
     for i, ax in enumerate(axs):
-        ax.plot(df_sim['time'], df_sim[f'flux_loop{i+1}'], label='raw')
+        ax.plot(df_sim['time'], df_sim[f'flux_loop{i}'], label='raw')
 
         time_imas = tt1.magnetics.flux_loop[i].measure.time
         data_imas = tt1.magnetics.flux_loop[i].measure.data

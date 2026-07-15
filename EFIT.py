@@ -93,8 +93,8 @@ class EFIT:
 
         # Computational grid
         self.grid: EquilibriumGrid = EquilibriumGrid(
-            r_min=0.4, r_max=0.9, nr=65,
-            z_min=-0.4, z_max=0.4, nz=65
+            r_min=0.4, r_max=0.9, nr=64,
+            z_min=-0.2, z_max=0.2, nz=64
             )
 
         # plasma density profile
