@@ -9,6 +9,9 @@ complete elliptic integrals.
 
 import numpy as np
 from scipy.special import ellipk, ellipe
+from tqdm import tqdm
+
+from equilibrium_grid import EquilibriumGrid
 
 class GreenMatrixGenerator:
     """
@@ -101,12 +104,6 @@ class GreenMatrixGenerator:
 
         return Gb_r, Gb_z
 
-if __name__ == "__main__":
-    # Quick sanity check
-    gm = GreenMatrixGenerator()
-    br, bz = gm.b_field_green(R_s=0.5, z_s=0.0, R_d=0.0, z_d=0.0)
-    print(f"Sanity Check - B-field at center of a 0.5m ring: Bz = {bz:.2e} T/A (Expected: 1.26e-06)")
-
 
 # TODO: implement vectorized functions listed below
 
@@ -167,3 +164,41 @@ def green_matrix(R_d, Z_d, grid):
     
     G_matrix = term1 * term2
     return G_matrix
+
+
+def gen_plasma_response(grid: EquilibriumGrid, gm: GreenMatrixGenerator):
+    """
+    Generate plasma response matrix of given grid and save as .npy file
+    """
+    filename = f'tt1_plasma_response_{grid.nr}x{grid.nz}.npy'
+
+    G_matrix = np.zeros((grid.nr, grid.nz, grid.nr, grid.nz))
+    for i_s in tqdm(range(grid.nr), desc = "Calculating G_matrix: "):
+        for j_s in range(grid.nz):
+            R_s = grid.r_1d[i_s]
+            z_s = grid.z_1d[j_s]
+            for i_d in range(grid.nr):
+                for j_d in range(grid.nz):
+                    R_d = grid.r_1d[i_d]
+                    z_d = grid.z_1d[j_d]
+                    G_matrix[i_s, j_s, i_d, j_d] = gm.psi_green(R_s, z_s, R_d, z_d)
+    
+    print(f'saving matrix to {filename}')
+    np.save(filename, G_matrix)
+    return G_matrix
+
+if __name__ == '__main__':
+    # Quick sanity check
+    gm = GreenMatrixGenerator()
+    br, bz = gm.b_field_green(R_s=0.5, z_s=0.0, R_d=0.0, z_d=0.0)
+    print(f"Sanity Check - B-field at center of a 0.5m ring: Bz = {bz:.2e} T/A (Expected: 1.26e-06)")
+    
+    grid = EquilibriumGrid(
+        r_min=0.4, r_max=0.9, nr=128,
+        z_min=-0.2, z_max=0.2, nz=128
+    )
+    gm = GreenMatrixGenerator()
+
+    print(f'{grid.dr=}, {grid.dz=}')
+
+    gen_plasma_response(grid, gm)
