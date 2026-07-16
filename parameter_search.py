@@ -3,10 +3,11 @@ from matplotlib import pyplot as plt
 import pickle
 from tqdm import tqdm
 import os
+import warnings
 
 from EFIT import EFIT
 from tt1_data_handling import TT1Machine
-from extremum_solver import naive_peak
+from extremum_solver import naive_peak, newton_peak
 
 def MSE(X1: np.ndarray, X2: np.ndarray):
     """Root mean square of X1 and X2 array"""
@@ -25,7 +26,8 @@ def calc_displacement_series(solver: EFIT, time_arr: np.ndarray, lambda_reg: flo
     # --- determine displacement of magnetic axis ---
     displacement_result = np.zeros((len(time_arr), 3)) # time, dR, dZ
 
-    prev_R, prev_Z = solver.R_center_vessel, solver.Z_center_vessel
+    # set to high value to enter initialization in if condition
+    prev_R, prev_Z = 100, 100
     for idx in range(len(time_arr)):
         curr_time = time_arr[idx]
         
@@ -34,74 +36,125 @@ def calc_displacement_series(solver: EFIT, time_arr: np.ndarray, lambda_reg: flo
 
         # check displacement condition
         prev_displacement = np.sqrt((prev_R - solver.R_center_vessel)**2 + (prev_Z - solver.Z_center_vessel)**2)
-
         if prev_displacement > 0.20: 
-            prev_R, prev_Z = solver.R_center_vessel, solver.Z_center_vessel
+            solver.J_phi_scaled_init = solver.initialize_scaled_J(0.65,0.0)
 
         # Equilibrium reconstruction
-        solver.picard_optimization(prev_R=prev_R, prev_Z=prev_Z, verbose=False)
+        history = solver.picard_optimization(prev_R=prev_R, prev_Z=prev_Z, verbose=False)
 
         # find location of magnetic axis and store result
-        R_opt, Z_opt = naive_peak(solver.psi_i_plasma, solver.grid)
+        R_opt, Z_opt = newton_peak(
+            solver.psi_i_plasma, solver.grid, 
+            X0=(history["R_center"][-1], history["Z_center"][-1])
+            )
 
         displacement_result[idx] = [curr_time, R_opt, Z_opt]
     
     return displacement_result
 
 
-def perturb_reg(lambda_reg: float, L: np.ndarray):
-    params = np.concatenate([
-        [lambda_reg], L.flatten()
-    ])
+def perturb_reg(
+    lambda_reg: float,
+    L: np.ndarray,
+    sigma: float = 0.25,
+    p_multi: float = 0.10,
+    p_reset: float = 0.05,
+    p_zero: float = 0.05,
+):
+    """
+    Perturb lambda_reg and L.
 
-    # random index variable to perturb
+    Parameters
+    ----------
+    sigma : float
+        Standard deviation of log-normal perturbation.
+    p_multi : float
+        Probability of perturbing multiple parameters.
+    p_reset : float
+        Probability of completely reinitializing one parameter.
+    p_zero : float
+        Probability of proposing exactly zero for one L entry.
 
-    # if all of L are zero don't perturb lambda_reg
-    if np.all(L == 0):
-        idx = np.random.randint(low=1, high=len(params))
+    Returns
+    -------
+    pert_lambda_reg, pert_L
+    """
+
+    params = np.concatenate([[lambda_reg], L.ravel()])
+
+    # Don't perturb lambda if L is entirely zero
+    start = 1 if np.all(L == 0) else 0
+
+    n = len(params)
+
+    # Decide how many parameters to perturb
+
+    # perturb only diagonal indices
+    diag_param_idxs = 1 + np.arange(L.shape[0]) * (L.shape[1]+1)
+    perturbable = np.concatenate(([0], diag_param_idxs))
+
+    if np.random.rand() < p_multi:
+        k = np.random.randint(2, min(5, len(perturbable)) + 1)
+        idxs = np.random.choice(perturbable, size=k, replace=False)
     else:
-        idx = np.random.randint(low=0, high=len(params))
+        idxs = [np.random.choice(perturbable)]
 
-    # perturb by random fraction to params[idx]
-    if params[idx] == 0.0 and idx >= 1:
-        params[idx] += np.random.uniform(-10, 10)
-    else:
-        params[idx] += params[idx] * np.random.uniform(-100, 100)
+    for idx in idxs:
 
-    pert_lambda_reg = params[0]
+        # Occasionally propose sparsity
+        if idx >= 1 and np.random.rand() < p_zero:
+            params[idx] = 50
+            continue
+
+        # Occasionally completely reset one parameter
+        if np.random.rand() < p_reset:
+            if idx == 0:
+                params[idx] = np.exp(np.random.normal(0, 1))
+            else:
+                params[idx] = np.random.uniform(0, np.max(L))
+            continue
+
+        # Small multiplicative perturbation
+        if params[idx] == 0:
+            params[idx] = 1e-6
+        else:
+            params[idx] *= np.exp(np.random.normal(0, sigma))
+
+    pert_lambda = max(params[0], 1e-12)
     pert_L = params[1:].reshape(L.shape)
 
-    return pert_lambda_reg, pert_L
+    return pert_lambda, pert_L
 
 if __name__ == "__main__":
+    warnings.filterwarnings('ignore')
     # region --- Setup EFIT solver class ---
     shot_number = 1641
     tt1 = TT1Machine(shot=shot_number, run=1003)
     solver = EFIT(tt1)
 
     # --- load green matrix ---
-    with open("G_coils_matrix/1641.pkl", "rb") as f:
+    with open("G_coils_matrix/1641_64x64.pkl", "rb") as f:
         solver.G_coils_matrix = pickle.load(f)
 
     # --- Setup weights parameters ---
 
     solver.noise_flux = lambda exp_flux: (
         10**np.round(np.log10(np.abs(exp_flux))) *
-        np.array([np.inf, 1, 1, 1, 1])
+        np.array([np.inf, np.inf, np.inf, np.inf, np.inf])
     )
 
     solver.noise_bprobe = lambda exp_bprobe: (
         10**np.round(np.log10(np.abs(exp_bprobe)))* 
-        np.array([1,1,1,1,1,np.inf,1,1,1,1,np.inf,np.inf])
+        np.array([1,1,1,1,1,np.inf,1,np.inf,np.inf,1,np.inf,np.inf])
     )
 
     solver.noise_Ip = lambda exp_Ip: (
-        10**np.round(np.log10(np.abs(exp_Ip)))
+        10**np.round(np.log10(np.abs(exp_Ip))) * np.inf
     )
 
     # --- setup basis functions ---
-    n_pressure = 2
-    n_toroidal = 1
+    n_pressure = 4
+    n_toroidal = 4
     solver.plasma.set_basis(
         pressure_basis=[
             lambda R_in, psi_in, i=i: R_in * (psi_in**(i-1) - psi_in**i)
@@ -117,7 +170,7 @@ if __name__ == "__main__":
     # endregion
 
     # region --- Load result from Toroidal Filament Model ---
-    t_min, t_max = 340e-3, 420e-3  # minimum and maximum time flag to consider
+    t_min, t_max = 340e-3, 380e-3  # minimum and maximum time flag to consider
     n_rows = 20     # number of rows in X_tfm to keep
 
     TFM_data = np.loadtxt(fname="TFM.csv", skiprows=1, delimiter=",")
@@ -135,10 +188,10 @@ if __name__ == "__main__":
     hill_iteration = 4000
 
     # initialize regularization parameters
-    best_lambda = 2.0341e-9
-    best_L = np.diag((0.275,-68.092,0.005))
+    best_lambda = 1e-9
+    best_L = np.diag(np.ones(solver.plasma.num_basis))
 
-    best_score = 4.1722e-4
+    best_score = np.inf
 
     output_dir = f"hill_climb_plots/{shot_number}"
     os.makedirs(output_dir, exist_ok=True)

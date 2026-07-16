@@ -215,9 +215,9 @@ def plot_bprobe(df_sim: pd.DataFrame, label):
     probe_ymax = df_sim[probe_cols].max().max()
 
     fig, ax = plt.subplots(
-        nrows=len(probe_cols) // 2,
-        ncols=2,
-        figsize=(8, 20),
+        nrows=len(probe_cols) // 4,
+        ncols=4,
+        figsize=(18, 8),
         sharex=True,
         sharey=True,
     )
