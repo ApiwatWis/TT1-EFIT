@@ -20,26 +20,45 @@ num_step = 50 # number of time step points to consider
 
 shot_lst = [
     # int(num)
-    # for num in os.listdir("./exp_data")
+    # for num in os.listdir(
+    #     os.path.join(os.path.expanduser('~'), 'public', 'tt1db_raw_exp')
+    # )
     # if not any(c.isalpha() for c in num)
-    1641
+    4045,4046,4047,4048,4049,4050,4051,4052
 ]
 
-def calc_discharge(time_series: np.ndarray[float], plasma_current: np.ndarray[float], discharge_current: float = 2000) -> float:
+def calc_discharge(
+    time_series: np.ndarray,
+    plasma_current: np.ndarray,
+    discharge_current: float = 2000,
+) -> float:
     """
-    Interpolation function to find discharge time
+    Return the first time at which plasma_current reaches discharge_current.
+    Uses local linear interpolation between the two bracketing samples.
     """
-    assert len(time_series) == len(plasma_current), "Unmatched shape between time_series and plasma_current arrays" 
+    assert len(time_series) == len(plasma_current), \
+        "Unmatched shape between time_series and plasma_current arrays"
 
-    if (np.min(plasma_current) < discharge_current) and (discharge_current < np.max(plasma_current)):
-        f = interp1d(plasma_current, time_series)
-        t_discharge = float(f(discharge_current))
+    for i in range(1, len(plasma_current)):
+        if plasma_current[i] >= discharge_current:
+            # Threshold reached exactly
+            if plasma_current[i] == discharge_current:
+                return float(time_series[i])
 
-    else:
-        print(f"\033[91mNo plasma discharge in shot {shot_number}\033[0m")
-        t_discharge = np.max(time_series)
+            # Interpolate if the previous sample is below the threshold
+            if plasma_current[i - 1] < discharge_current:
+                t0, t1 = time_series[i - 1], time_series[i]
+                i0, i1 = plasma_current[i - 1], plasma_current[i]
 
-    return t_discharge
+                return float(
+                    t0 + (discharge_current - i0) * (t1 - t0) / (i1 - i0)
+                )
+
+            # Already above threshold (e.g. starts above)
+            return float(time_series[i])
+
+    print("No plasma discharge")
+    return float(time_series[-1])
 
 def calc_signal(time_series:np.ndarray, solver:EFIT):
     # dictionary to store result
@@ -340,6 +359,9 @@ if __name__ == "__main__":
         ax[0].set_yscale("log")
         ax[1].set_yscale("log")
 
+        ax[0].axhline(1e-5, ls='--', color='red')
+        ax[1].axhline(1e-5, ls='--', color='red')
+
         fig.suptitle(f"Residual comparing simulation and experimental measurement \n {shot_number=}, {run_number=}")
 
         plt.tight_layout()
@@ -398,59 +420,59 @@ if __name__ == "__main__":
             return vac_bprobe
         
         # --- determine contribution of hdf coils ---
-        df_hdf = pd.DataFrame(columns = df_calc.columns)
+        # df_hdf = pd.DataFrame(columns = df_calc.columns)
 
-        target_coil_type = "hdf"
+        # target_coil_type = "hdf"
 
-        for time in tqdm(df_calc["time"]):
-            loop_signal = cal_loop_contribution(time=time, solver=solver, coil_type=target_coil_type)
-            bprope_signal = cal_bprobe_contribution(time=time, solver=solver, coil_type=target_coil_type)
+        # for time in tqdm(df_calc["time"]):
+        #     loop_signal = cal_loop_contribution(time=time, solver=solver, coil_type=target_coil_type)
+        #     bprope_signal = cal_bprobe_contribution(time=time, solver=solver, coil_type=target_coil_type)
 
-            new_row = np.concatenate([
-                bprope_signal,
-                loop_signal,
-                np.array([time]),
-                ])
+        #     new_row = np.concatenate([
+        #         bprope_signal,
+        #         loop_signal,
+        #         np.array([time]),
+        #         ])
 
-            df_hdf.loc[len(df_hdf)] = new_row
+        #     df_hdf.loc[len(df_hdf)] = new_row
 
-        df_exclude_hdf = df_calc - df_hdf
-        df_exclude_hdf["time"] = df_calc["time"]
+        # df_exclude_hdf = df_calc - df_hdf
+        # df_exclude_hdf["time"] = df_calc["time"]
 
-        # difference between signal with hdf and without hdf
-        df_diff = (df_calc - df_exclude_hdf)
-        df_diff["time"]= df_calc["time"]
+        # # difference between signal with hdf and without hdf
+        # df_diff = (df_calc - df_exclude_hdf)
+        # df_diff["time"]= df_calc["time"]
 
-        # keep only specific time interval where hdf turns on
-        hdf_current = np.abs(solver.tt1.pf_active.coil[-1].current.data)
-        hdf_time = solver.tt1.pf_active.coil[-1].current.time
+        # # keep only specific time interval where hdf turns on
+        # hdf_current = np.abs(solver.tt1.pf_active.coil[-1].current.data)
+        # hdf_time = solver.tt1.pf_active.coil[-1].current.time
 
-        try:
-            start_time = hdf_time[np.where(hdf_current > 2)[0][0]] #use 2 ampere as threshold
-            df_diff = df_diff[df_diff["time"] >= start_time]
+        # try:
+        #     start_time = hdf_time[np.where(hdf_current > 2)[0][0]] #use 2 ampere as threshold
+        #     df_diff = df_diff[df_diff["time"] >= start_time]
 
-            fig, ax = plt.subplots(nrows=2, figsize = (10,12))
+        #     fig, ax = plt.subplots(nrows=2, figsize = (10,12))
 
-            probe_columns = [col for col in df_diff.columns if ((col != "time") and "GBP" in col)]
-            loop_columns = [col for col in df_diff.columns if ((col != "time") and "loop" in col)]
+        #     probe_columns = [col for col in df_diff.columns if ((col != "time") and "GBP" in col)]
+        #     loop_columns = [col for col in df_diff.columns if ((col != "time") and "loop" in col)]
 
-            ax[0].violinplot([df_diff[col] for col in probe_columns])
-            ax[0].set_xticks(range(1, len(probe_columns) + 1))
-            ax[0].set_xticklabels(probe_columns, rotation=90)
-            ax[0].set_title("Tangential magnetic probes")
-            ax[0].set_ylabel("Magnetic signal residual [T]")
+        #     ax[0].violinplot([df_diff[col] for col in probe_columns])
+        #     ax[0].set_xticks(range(1, len(probe_columns) + 1))
+        #     ax[0].set_xticklabels(probe_columns, rotation=90)
+        #     ax[0].set_title("Tangential magnetic probes")
+        #     ax[0].set_ylabel("Magnetic signal residual [T]")
 
-            ax[1].violinplot([df_diff[col] for col in loop_columns])
-            ax[1].set_xticks(range(1, len(loop_columns) + 1))
-            ax[1].set_xticklabels(loop_columns, rotation=90)
-            ax[1].set_title("Flux loops")
-            ax[1].set_ylabel("Flux residual [Weber]")
+        #     ax[1].violinplot([df_diff[col] for col in loop_columns])
+        #     ax[1].set_xticks(range(1, len(loop_columns) + 1))
+        #     ax[1].set_xticklabels(loop_columns, rotation=90)
+        #     ax[1].set_title("Flux loops")
+        #     ax[1].set_ylabel("Flux residual [Weber]")
 
-            fig.suptitle("Signal comparison with and without HDF coils")
-            plt.tight_layout()
-            fig.savefig(os.path.join(save_path, 'hdfContribution'))
+        #     fig.suptitle("Signal comparison with and without HDF coils")
+        #     plt.tight_layout()
+        #     fig.savefig(os.path.join(save_path, 'hdfContribution'))
         
-        except IndexError:
-            print(f"HDF unused in {shot_number=}, skipping to next shot")
+        # except IndexError:
+        #     print(f"HDF unused in {shot_number=}, skipping to next shot")
         # endregion
         print(f"\033[92mShot {shot_number} complete. Saving to {save_path}\033[0m")
