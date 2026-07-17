@@ -344,7 +344,7 @@ def cvt_IMAS(
         "TT1_MD",
         "4",
         str(shot),
-        str(run),
+        str(reference_run),
     )
 
     if not os.path.isdir(ref_run_dir):
