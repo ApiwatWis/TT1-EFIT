@@ -1,5 +1,5 @@
 """
-Convert all directory of raw data (txt) to IMAS
+Convert all directory of raw data (txt) to IMAS and save to data_io/exp_data
 """
 
 import os
@@ -7,7 +7,7 @@ import shutil
 import subprocess
 
 mapping_path = os.path.join(
-    os.path.expanduser("~"), 
+    os.path.expanduser("~"), "Projects", "TT1",
     "TT1-IMAS-Mapping", "mapping", "AB_MapExpData.py"
 )
 
@@ -132,14 +132,16 @@ def cvt_IMAS(
 
     return dst_output
 
+if __name__ == '__main__':
+    raw_dir = [
+        directory for directory in os.listdir(path) if str(directory).isnumeric()
+        ]
 
-raw_dir = [directory for directory in os.listdir(path) if str(directory).isnumeric()]
+    for directory in raw_dir:
+        shot_num = str(directory)
 
-for directory in raw_dir:
-    shot_num = str(directory)
-
-    cvt_IMAS(
-        output_path=os.path.join('exp_data', shot_num),
-        shot=shot_num,
-        mapping_path=mapping_path,
-    )
+        cvt_IMAS(
+            output_path=os.path.join('data_io', 'exp_data', shot_num),
+            shot=shot_num,
+            mapping_path=mapping_path,
+        )
