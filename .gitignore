@@ -4,7 +4,7 @@ records/References
 TT1-EFIT.code-workspace
 __pycache__/
 config/
-venv/
+.venv/
 *.aux
 *.log
 *.out
