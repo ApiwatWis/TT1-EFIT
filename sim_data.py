@@ -5,7 +5,6 @@ Simulate synthetic diagnostics data for EFIT
 import os
 import pickle
 import shutil
-import subprocess
 from datetime import datetime
 from pathlib import Path
 
