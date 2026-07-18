@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 mapping_path = os.path.join(
-    os.path.expanduser("~"), "Projects", "TT1",
+    os.path.expanduser("~"),
     "TT1-IMAS-Mapping", "mapping", "AB_MapExpData.py"
 )
 
