@@ -2,19 +2,17 @@
 Create figures to compare simulated and measured diagnostics signal.
 The figures are used to determine appropiate diagnostics for EFIT
 """
-
-import numpy as np
-import matplotlib.pyplot as plt
-from tqdm import tqdm
-import pandas as pd
 import os
-from scipy.interpolate import interp1d
+import pickle
+import shutil
 
-from data_io.tt1_data_handling import TT1Machine
-from core.green_matrix import GreenMatrixGenerator
-from core.equilibrium_grid import EquilibriumGrid
-from reconstruction.plasma_model import PlasmaModel, optimize_plasma_parameters
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from tqdm import tqdm
+
 from core.EFIT import EFIT
+from data_io.tt1_data_handling import TT1Machine
 
 color_cycle = ['k', 'r', 'b', 'g', 'c', 'm', 'y']  # black, red, blue, green, cyan, magenta, yellow
 
@@ -96,9 +94,6 @@ def calc_signal(time_series:np.ndarray, solver:EFIT):
     })
 
 if __name__ == "__main__":
-    import pickle
-    import shutil
-
     for shot_number in shot_lst:
         # region setup
 
