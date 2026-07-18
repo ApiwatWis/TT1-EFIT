@@ -199,7 +199,12 @@ class PlasmaModel:
         Loads the precomputed Green's matrix from disk, or calculates and saves it
         if the file does not exist yet.
         """
-        filename = f"tt1_plasma_response_{grid.nr}x{grid.nz}.npy"
+
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        filename = os.path.join(
+            repo_root, 'core', 'computed_green', 'G_plasma_response',
+            f"tt1_plasma_response_{grid.nr}x{grid.nz}.npy"
+            )
 
         if os.path.exists(filename):
             print(f"Loading precomputed Response Matrix from {filename}... ", end="")

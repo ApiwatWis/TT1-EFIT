@@ -97,7 +97,7 @@ class TT1Machine:
     """
     A class to handle TT-1 data, including loading from IMAS and providing snapshots.
     """
-    def __init__(self, shot: int, run: int = 1001, path_exp_data = os.path.join(os.getcwd(), "exp_data")):
+    def __init__(self, shot: int, run: int = 1001, path_exp_data = os.path.join(os.path.dirname(os.path.abspath(__file__)), "exp_data")):
         """
         Initializes the TT1Machine with empty data structures and database info.
         
