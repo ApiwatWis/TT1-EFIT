@@ -6,11 +6,11 @@ import os
 from matplotlib import pyplot as plt
 import pickle
 
-from EFIT import EFIT, plot_crossection
-from tt1_data_handling import TT1Machine
-from plasma_model import PlasmaModel
-from equilibrium_grid import EquilibriumGrid
-from green_matrix import GreenMatrixGenerator
+from core.EFIT import EFIT, plot_crossection
+from data_io.tt1_data_handling import TT1Machine
+from reconstruction.plasma_model import PlasmaModel
+from core.equilibrium_grid import EquilibriumGrid
+from core.green_matrix import GreenMatrixGenerator
 
 shot_number, run_number = 1641, 1003
 

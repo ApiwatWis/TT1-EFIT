@@ -1,0 +1,88 @@
+\documentclass[11pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usetheme{default}
+\usepackage{amsmath}
+\usepackage{multicol}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+	\author{Pititaras Attapon}
+	\title{EFIT meeting-6}
+	\subtitle{Reconstruction with GBPN signal}
+	\date{\today}
+	\begin{frame}[plain]
+		\maketitle
+	\end{frame}
+	
+	\begin{frame}{Reconstruction Process I}
+		GBPN signal ($B_\phi$) may be calculated with:
+		\begin{align*}
+			\mathbf{B} =  \frac{1}{R}\big(\frac{\partial \Psi}{\partial Z} \hat{R} - \frac{\partial \Psi}{\partial R} \hat{Z}\big) + \frac{g(R,Z)}{R} \hat{\phi}.
+		\end{align*}
+		
+		Given $n_g$ number of basis function $y_j(\tilde{\Psi})$, the toroidal magnetic field is determined as:
+		\begin{equation*}
+			B_\phi = \frac{g}{R}; \, gg' = \sum_{j=0}^{n_g} \beta_j y_j(\tilde{\Psi}).
+		\end{equation*}
+		
+		With some algebra, $B_\phi$ can be written in term of the basis function:
+		\begin{align*}
+			B_\phi &= \frac{\sqrt{2(\psi_l - \psi_0)}}{R}\Big(\int_{0}^{1}gg'(\tilde{\Psi}) d\tilde{\Psi}\Big)^{1/2},\\
+			B_\phi^2 &= \frac{2(\psi_l - \psi_0)}{R^2}\sum_{j=0}^{n_g}\beta_j\int_{0}^{1}y_j(\tilde{\Psi})d\tilde{\Psi}.
+		\end{align*}
+		We determine $B_\phi^2$ to ensure linearlity in beta with the response matrix from other diagnostics. This squaring effect can be adjusted with weights.
+	\end{frame}
+	
+	\begin{frame}{Reconstruction Process II}
+		In terms of matrix, $B_\phi$ is written as:
+		\begin{equation}
+			B_\phi^2
+			=
+			\frac{2(\Psi_l-\Psi_0)}{R^2}
+			\begin{bmatrix}
+				\int_0^1 y_1\,d\tilde{\Psi} &
+				\cdots &
+				\int_0^1 y_{n_g}\,d\tilde{\Psi}
+			\end{bmatrix} \times
+			\begin{bmatrix}
+			\beta_1 \\
+			\vdots \\
+			\beta_{n_g}
+			\end{bmatrix}.
+		\end{equation}
+		
+		As $B_\phi$ is independent to the pressure basis, we ensure that their corresponding elements in the response matrix is zero. Consider the response matrix for one GBPN probe as an example:
+		\begin{equation*}
+			\frac{2(\Psi_l-\Psi_0)}{R^2}
+			\begin{bmatrix}
+				0 & \cdots & 0 & \int_0^1 y_1\,d\tilde{\Psi} & \cdots & \int_0^1 y_{n_g}\,d\tilde{\Psi}
+			\end{bmatrix} \times
+			\begin{bmatrix}
+				\alpha_1 \\ \vdots \\ \alpha_{n_P} \\ \beta_1 \\ \vdots \\ \beta_{n_g}
+			\end{bmatrix} = B_{\phi,meas}^2.
+		\end{equation*}
+		Hence, full reconstruction couldn't be made with GBPN probes; they can only assist in $\beta$ optimization.
+	\end{frame}
+	
+	\begin{frame}{Signal Calibration}
+		\begin{multicols}{2}
+		Differently from poloidal magnetic signal measured by the GBPT signal, GBPN signal is caused by current density along the poloidal direction ($J_\theta$).
+		
+		\vspace{0.3cm}
+		
+		Hence, the developed G-matrices can't be used to calibrate the signal. Developing new approaches to calibrate the signal may be overkill. A simpler approach with constant calibration coefficients could be useful.
+		\columnbreak
+		
+		\begin{figure}[h]
+			\includegraphics[height=0.7\textheight]{GBPN.png}
+			\caption{Simulated GBPN signal from GBPT coefficients compared to measured signal}
+		\end{figure}
+		
+		\end{multicols}
+	\end{frame}
+
+\end{document}

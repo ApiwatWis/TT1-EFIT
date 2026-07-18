@@ -1,0 +1,11 @@
+Goals:
+
+[] Remove coils noise from GBPN
+[] Add GBPN to plasma model
+
+Notes:
+Add GBPN signal to TT1Machine class by adding "gbpit" probes to configuration file of "b_field_pol_probe"
+
+shot 3795 shows we need new calibration coeffs
+
+GBPN signal is physically constraint to only assist in optimization of beta coefficients. Hence, full reconstruction is not possible with pure GBPN signal.
