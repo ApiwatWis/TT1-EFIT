@@ -29,7 +29,7 @@ shot_lst = [
     #     os.path.join(os.path.expanduser('~'), 'public', 'tt1db_raw_exp')
     # )
     # if not any(c.isalpha() for c in num)
-    4045,4046,4047,4048,4049,4050,4051,4052
+    969, 1641
 ]
 
 def calc_discharge(
@@ -106,15 +106,12 @@ if __name__ == "__main__":
         run_number = 1003
         tt1 = TT1Machine(shot=shot_number, run=run_number)
 
-        flux_loop_indices = list(range(0,num_loops))
-        bprobe_indices = list(range(0,num_bprobe))
-
         solver = EFIT(tt1)
-        with open("G_coils_matrix/1641.pkl", "rb") as f:
+        with open("core/computed_green/G_coils_matrix/1641_64x64.pkl", "rb") as f:
             solver.G_coils_matrix = pickle.load(f)
 
         # setup path to save results
-        save_path = os.path.join("mulfunctionAnalysis0", str(shot_number))
+        save_path = os.path.join("result", "diagnostic_validator",str(shot_number))
         # Remove any existing results
         if os.path.exists(save_path):
             shutil.rmtree(save_path)

@@ -10,6 +10,7 @@ mapping_path = os.path.join(
     "TT1-IMAS-Mapping", "mapping", "AB_MapExpData.py"
 )
 
+# change this to path of raw data directory
 path = os.path.expanduser(
     os.path.join("~", "public", "tt1db_raw_exp")
 )
