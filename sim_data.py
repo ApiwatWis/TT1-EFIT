@@ -162,7 +162,7 @@ def plot_flux(df_sim: pd.DataFrame, label):
         ax is the array of Axes objects.
     """
 
-    flux_cols = [f"flux_loop{i}" for i in range(5)]
+    flux_cols = [f"flux_loops{i}" for i in range(5)]
 
     flux_ymin = df_sim[flux_cols].min().min()
     flux_ymax = df_sim[flux_cols].max().max()
