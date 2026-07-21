@@ -492,6 +492,46 @@ class TT1Machine:
         # 4. Return the axes so the calling script can continue to modify it
         return ax
 
+    def get_discharge_time(self, discharge_current: float = 2000) -> tuple[float, float]:
+        """
+        Find the start and end times of the plasma discharge.
+
+        The discharge start is defined as the first time the plasma current
+        reaches or exceeds ``discharge_current`` when scanning from the
+        beginning of the signal. The discharge end is defined as the last time
+        the current is at or above ``discharge_current`` when scanning from
+        the end of the signal.
+
+        Parameters
+        ----------
+        discharge_current : float, optional
+            Plasma current threshold (A) used to determine the discharge
+            interval. Default is 2000 A.
+
+        Returns
+        -------
+        tuple[float, float]
+            A tuple ``(t_start, t_end)`` containing the discharge start and
+            end times.
+
+        Raises
+        ------
+        ValueError
+            If the plasma current never reaches the specified threshold.
+        """
+        time = self.magnetics.ip[0].time
+        ip = self.magnetics.ip[0].data
+
+        above = ip >= discharge_current
+        if not np.any(above):
+            raise ValueError(
+                f"Plasma current never reaches {discharge_current} A."
+            )
+
+        left_idx = np.argmax(above)
+        right_idx = len(ip) - 1 - np.argmax(above[::-1])
+
+        return time[left_idx], time[right_idx]
 
     def plot_signals(self, t_left_ms: float = None, t_right_ms: float = None,
                  zoom_time_ms: bool = False, show_plot=True):
