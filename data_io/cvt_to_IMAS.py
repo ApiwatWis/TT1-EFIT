@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 mapping_path = os.path.join(
-    os.path.expanduser("~"),
+    os.path.expanduser("~"), "Projects", "TT1",
     "TT1-IMAS-Mapping", "mapping", "AB_MapExpData.py"
 )
 
@@ -72,7 +72,7 @@ def cvt_IMAS(
         "TT1_MD",
         "4",
         str(shot),
-        str(reference_run),
+        str(run),
     )
 
     if not os.path.isdir(ref_run_dir):
@@ -137,7 +137,7 @@ def cvt_IMAS(
 
 if __name__ == '__main__':
     raw_dir = [
-        directory for directory in os.listdir(path) if str(directory).isnumeric()
+        directory for directory in os.listdir(path) if str(directory) == '4319'
         ]
 
     for directory in raw_dir:
