@@ -27,7 +27,7 @@ shot_lst = [
     #     os.path.join(os.path.expanduser('~'), 'public', 'tt1db_raw_exp')
     # )
     # if not any(c.isalpha() for c in num)
-    4318
+    3970
 ]
 
 def calc_discharge(

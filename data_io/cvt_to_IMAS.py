@@ -25,7 +25,7 @@ def cvt_IMAS(
     output_path,
     shot,
     mapping_path,
-    run=1003,
+    run=1004,
     reference_shot=969,
     reference_run=1004,
     public_root=os.path.join(os.path.expanduser("~"), "public"),
@@ -137,7 +137,7 @@ def cvt_IMAS(
 
 if __name__ == '__main__':
     raw_dir = [
-        directory for directory in os.listdir(path) if str(directory) == '4319'
+        directory for directory in os.listdir(path) if str(directory) == '12'
         ]
 
     for directory in raw_dir:
