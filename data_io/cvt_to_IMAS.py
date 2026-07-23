@@ -137,7 +137,7 @@ def cvt_IMAS(
 
 if __name__ == '__main__':
     raw_dir = [
-        directory for directory in os.listdir(path) if str(directory) == '12'
+        directory for directory in os.listdir(path) if str(directory) == '4384'
         ]
 
     for directory in raw_dir:
