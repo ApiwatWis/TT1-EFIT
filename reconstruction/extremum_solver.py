@@ -111,7 +111,7 @@ def gaussian(X, A, sigma_x, sigma_y, x0, y0, z0):
     )
 
 def fit_peak(
-    psi: np.ndarray, grid:EquilibriumGrid, init_guess: tuple[float],
+    psi: np.ndarray, grid:EquilibriumGrid, init_guess: tuple[float], sigma,
     func=paraboloid, i_window:int = 20, j_window:int = 20,
     ):
     """
@@ -183,7 +183,14 @@ def fit_peak(
     zdata = psi_local.ravel()
 
     # 5. Fit
-    popt, pcov = curve_fit(func, xdata, zdata, p0=init_guess)
+    popt, pcov = curve_fit(
+        func,
+        xdata,
+        zdata,
+        p0=init_guess,
+        sigma=sigma[s].ravel(),
+        absolute_sigma=True
+        )
 
     return popt, pcov
 

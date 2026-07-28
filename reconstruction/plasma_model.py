@@ -116,6 +116,7 @@ class PlasmaModel:
             
         # Create a scaling factor
         scaling_factor = measured_Ip / simulated_Ip
+        self.scaling_factor = scaling_factor
         
         # Scale the entire 2D current profile
         return J_phi * scaling_factor
@@ -405,7 +406,7 @@ class PlasmaModel:
         b_weighted = b_vector * w_total
         self.A_weighted, self.b_weighted = A_weighted, b_weighted
         
-        # 6. Tikhonov Regularization (Ridge Penalty) to prevent overfitting and improve stability
+        # 6. Tikhonov Regularization (Ridge Pen=E[δψδψT]=μ02​GΣJ​GT.​alty) to prevent overfitting and improve stability
         # lambda_reg controls the strength of the penalty.     
         A_reg = np.vstack([A_weighted, self.lambda_reg * self.L])
         b_reg = np.concatenate([b_weighted, np.zeros(self.num_basis)])
@@ -414,12 +415,120 @@ class PlasmaModel:
 
         # 7. least square on regularized matrix
         U, *_ = np.linalg.lstsq(A_reg, b_reg, rcond=-1)
+        self.U = U
         popt = {
             **{f'alpha{i+1}': U[i] for i in range(self.num_pressure_basis)},
             **{f'beta{i+1}': U[i + self.num_pressure_basis] for i in range(self.num_toroidal_basis)}
         }
 
         return popt
+
+    def calc_coeff_cov(self, U):
+        """
+        Calculate the covariance of fitted coefficients
+        """
+
+        dof = self.A_reg.shape[0] - self.A_reg.shape[1]
+        sigma_r = np.linalg.norm(self.b_reg - self.A_reg @ U) / dof
+
+        cov = sigma_r**2 * np.linalg.inv(self.A_reg.T @ self.A_reg)
+
+        return cov
+
+    def calc_coeff_jacobian(self, grid):
+        """
+        Construct the Jacobian H_U = dJ/dU.
+
+        Parameters
+        ----------
+        grid : EquilibriumGrid
+
+        Returns
+        -------
+        H_u : ndarray
+            Shape = (Ngrid, Ncoeff)
+
+            Rows    : plasma grid points
+            Columns : fitted coefficients
+                    [alpha1 ... alphaNp beta1 ... betaNt]
+        """
+
+        R = grid.R.ravel()
+
+        H_u = np.zeros((R.size, self.num_basis))
+
+        # Pressure coefficients
+        for k in range(self.num_pressure_basis):
+            H_u[:, k] = self.bases[k].ravel()
+
+        # Toroidal coefficients
+        for k in range(self.num_toroidal_basis):
+            idx = self.num_pressure_basis + k
+            H_u[:, idx] = self.bases[idx].ravel()
+
+        return H_u    
+
+    def calc_psi_cov(self, G_plasma, grid, H_u, cov_u, H_psi=None,cov_psi_prev=None,cov_cross=None):
+        """
+        Propagate covariance through one Picard iteration.
+
+        Parameters
+        ----------
+        G_plasma : (N,N)
+            Green matrix.
+
+        H_u : (N,P)
+            Jacobian of J with respect to fitted coefficients.
+
+        cov_u : (P,P)
+            Covariance of fitted coefficients.
+
+        H_psi : (N,N), optional
+            Jacobian of J with respect to normalized flux.
+
+        cov_psi_prev : (N,N), optional
+            Covariance of previous normalized flux.
+
+        cov_cross : (P,N), optional
+            Cross covariance Cov(U, psi_previous).
+
+            Default: None (treated as zero).
+
+        Returns
+        -------
+        cov_psi : (N,N)
+            Covariance of reconstructed flux.
+        """
+
+        # Coefficient contribution
+        cov_J = H_u @ cov_u @ H_u.T
+
+        # Previous iteration contribution
+        if H_psi is not None and cov_psi_prev is not None:
+            cov_J += H_psi @ cov_psi_prev @ H_psi.T
+
+        # Cross terms
+        if (cov_cross is not None and H_psi is not None):
+            cov_J += (
+                H_u @ cov_cross @ H_psi.T
+                + H_psi @ cov_cross.T @ H_u.T
+            )
+
+        # --------------------------------
+        # Propagate through Green tensor
+        #
+        # psi = area * G(J)
+        #
+        # Cov(psi)=G Cov(J) G^T
+        # --------------------------------
+        N = grid.nr * grid.nz
+        G = G_plasma.reshape(N, N)
+
+        area = grid.dr * grid.dz
+
+        cov_psi = area**2 * G @ cov_J @ G.T
+
+        return cov_psi
 
     def get_macroscopic_parameters(self, grid, psi_total, psi_edge, vessel_mask=None):
         """
