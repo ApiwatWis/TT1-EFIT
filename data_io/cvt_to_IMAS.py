@@ -1,8 +1,5 @@
 """
 Convert all directory of raw data (txt) to IMAS and save to data_io/exp_data
-
-NOTE: There is a slight bug in cvt_IMAS where the run argument is not used but still returning the correct
-      run number: 1003
 """
 
 import os

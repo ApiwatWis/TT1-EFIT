@@ -1,9 +1,8 @@
 import os
 from tqdm import tqdm
 import numpy as np
-import scipy.interpolate as interp
 import matplotlib.pyplot as plt
-import matplotlib.patches as patches
+
 class PlasmaModel:
     """
     Handles the physics of the plasma current density for Grad-Shafranov.
@@ -129,7 +128,7 @@ class PlasmaModel:
             np.save(filename, G_matrix)
             return G_matrix  
         
-    def calc_plasma_flux_fast(self, grid, J_phi: np.ndarray, G_matrix: np.ndarray) -> np.ndarray:
+    def calc_plasma_flux(self, grid, J_phi: np.ndarray, G_matrix: np.ndarray) -> np.ndarray:
         """
         Calculates the plasma flux instantly using matrix multiplication.
         """
@@ -142,7 +141,7 @@ class PlasmaModel:
         
         return psi_plasma   
     
-    def calc_current_density_2nd_order(self, R_grid: np.ndarray, psi_n: np.ndarray, popt: np.ndarray[float]) -> np.ndarray:
+    def calc_current_density(self, R_grid: np.ndarray, psi_n: np.ndarray, popt: np.ndarray[float]) -> np.ndarray:
         """
         Calculates J_phi using a 2nd-order zero-edge polynomial profile basis.
         
@@ -242,7 +241,7 @@ class PlasmaModel:
 
         return b_vector
 
-    def optimize_parameters_2nd_order(self, grid, psi_n, exp_Ip, 
+    def optimize_parameters(self, grid, psi_n, exp_Ip, 
                                       flux_measured, bprobe_measured, 
                                       vac_flux, vac_bprobe, 
                                       G_flux, G_bprobe, 

@@ -11,7 +11,7 @@ from data_io.tt1_data_handling import TT1Machine
 
 from core.green_matrix import GreenMatrixGenerator
 from core.equilibrium_grid import EquilibriumGrid
-from reconstruction.plasma_model import PlasmaModel, optimize_plasma_parameters
+from reconstruction.plasma_model import PlasmaModel
 
 ### Visualization tools ###
 def plot_crossection(
@@ -491,7 +491,7 @@ class EFIT:
             if key not in history_dict: history_dict[key] = [value]
             else: history_dict[key].append(value)
         
-        psi_plasma = self.plasma.calc_plasma_flux_fast(self.grid, self.J_phi_scaled_init, self.G_plasma_matrix)
+        psi_plasma = self.plasma.calc_plasma_flux(self.grid, self.J_phi_scaled_init, self.G_plasma_matrix)
 
         # superposition the vacuum flux and plasma flux
         self.psi_i_plasma = psi_plasma
@@ -519,7 +519,7 @@ class EFIT:
             # Optimize plasma parameters (alpha, beta) to minimize the combined error
             # using weighted SVD
 
-            params = self.plasma.optimize_parameters_2nd_order(
+            params = self.plasma.optimize_parameters(
                 self.grid, psi_i_plasma_norm, exp_Ip, 
                 exp_flux, exp_bprobe, 
                 self.vac_loops, self.vac_bprobe, 
@@ -534,13 +534,13 @@ class EFIT:
             # calculate residual
             res = self._cal_loss(exp_flux, exp_bprobe, exp_Ip, np.array(opt_alpha + opt_beta))
 
-            J_phi_new = self.plasma.calc_current_density_2nd_order(
+            J_phi_new = self.plasma.calc_current_density(
                 self.grid.R, psi_i_plasma_norm, params
             )
             # Scale J_phi BEFORE calculating its flux
             J_phi_new = self.plasma.scale_current_to_measured_Ip(J_phi_new, self.grid.dr, self.grid.dz, exp_Ip)
 
-            psi_plasma_new = self.plasma.calc_plasma_flux_fast(self.grid, J_phi_new, self.G_plasma_matrix)
+            psi_plasma_new = self.plasma.calc_plasma_flux(self.grid, J_phi_new, self.G_plasma_matrix)
             psi_i_plasma_new = psi_plasma_new
                 
             # Update for next iteration
