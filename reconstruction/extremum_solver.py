@@ -94,7 +94,7 @@ def newton_peak(
     # if not np.all(np.linalg.eigvalsh(H) < 0):
         # raise RuntimeError("Stationary point is not a local maxima, adjust X0")
 
-    return res.x
+    return res.x, hess
 
 def paraboloid(X, ax, ay, x0, y0, z0):
     x, y = X
