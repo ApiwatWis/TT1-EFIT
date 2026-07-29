@@ -7,9 +7,328 @@ from scipy.interpolate import RectBivariateSpline
 from scipy.optimize import root, curve_fit
 
 from core.equilibrium_grid import EquilibriumGrid
+import numpy as np
+from scipy.interpolate import RectBivariateSpline
+from scipy.optimize import root
+
+
+class NewtonExtremum:
+    """
+    Find and analyze extrema of a 2D scalar field using Newton's method.
+
+    The class constructs a bivariate spline representation of psi(R, Z),
+    evaluates its gradient and Hessian, finds stationary points by solving:
+
+        grad(psi) = 0
+
+    and propagates uncertainty in psi into uncertainty of the extremum
+    location.
+
+    Parameters
+    ----------
+    psi : ndarray
+        Two-dimensional scalar field with shape (nr, nz).
+
+    grid : EquilibriumGrid
+        Grid defining the R and Z coordinates.
+
+    Attributes
+    ----------
+    psi : ndarray
+        Current scalar field.
+
+    spl : RectBivariateSpline
+        Spline representation of psi.
+
+    extremum : ndarray or None
+        Coordinates [R, Z] of the stationary point.
+
+    hessian_extremum : ndarray or None
+        Hessian evaluated at the stationary point.
+
+    Notes
+    -----
+    The location uncertainty follows:
+
+        delta_x = -H^-1 delta(grad psi)
+
+    giving:
+
+        Sigma_x = H^-1 Sigma_grad H^-T
+
+    """
+
+    def __init__(self, psi, grid):
+        self.grid = grid
+
+        self.psi = None
+        self.spl = None
+
+        self.extremum = None
+        self.hessian_extremum = None
+
+        self.update_psi(psi)
+
+
+    def update_psi(self, psi):
+        """
+        Update the scalar field and rebuild the spline.
+
+        Parameters
+        ----------
+        psi : ndarray
+            Updated scalar field on the same grid.
+
+        Notes
+        -----
+        Any previously calculated extremum or Hessian is discarded
+        because they depend on the previous psi.
+        """
+
+        self.psi = psi
+
+        self.spl = RectBivariateSpline(
+            self.grid.r_1d,
+            self.grid.z_1d,
+            self.psi
+        )
+
+        # invalidate cached quantities
+        self.extremum = None
+        self.hessian_extremum = None
+
+
+    def gradient(self, X):
+        """
+        Evaluate gradient of psi.
+
+        Parameters
+        ----------
+        X : tuple
+            Coordinates (R, Z).
+
+        Returns
+        -------
+        ndarray
+            [dpsi/dR, dpsi/dZ]
+        """
+
+        R, Z = X
+
+        return np.array([
+            self.spl.ev(R, Z, dx=1, dy=0),
+            self.spl.ev(R, Z, dx=0, dy=1)
+        ])
+
+
+    def hessian(self, X):
+        """
+        Evaluate Hessian of psi.
+
+        Parameters
+        ----------
+        X : tuple
+            Coordinates (R, Z).
+
+        Returns
+        -------
+        ndarray
+            Hessian matrix:
+
+            [[psi_RR, psi_RZ],
+             [psi_ZR, psi_ZZ]]
+        """
+
+        R, Z = X
+
+        return np.array([
+            [self.spl.ev(R, Z, dx=2, dy=0), self.spl.ev(R, Z, dx=1, dy=1)],
+            [self.spl.ev(R, Z, dx=1, dy=1), self.spl.ev(R, Z, dx=0, dy=2)]
+        ])
+
+
+    def find_extremum(self, X0):
+        """
+        Find stationary point using Newton's method.
+
+        Parameters
+        ----------
+        X0 : tuple
+            Initial guess (R, Z).
+
+        Returns
+        -------
+        ndarray
+            Coordinates [R, Z].
+
+        Raises
+        ------
+        RuntimeError
+            If solver fails.
+        """
+
+        result = root(
+            self.gradient,
+            X0,
+            jac=self.hessian,
+            tol=1e-3,
+            method="lm"
+        )
+
+        if not result.success:
+            raise RuntimeError(
+                f"Newton solver failed: {result.message}"
+            )
+
+        self.extremum = result.x
+        self.hessian_extremum = self.hessian(
+            self.extremum
+        )
+
+        return self.extremum
+
+
+    def is_maximum(self):
+        """
+        Check whether stationary point is a local maximum.
+
+        Returns
+        -------
+        bool
+            True if Hessian eigenvalues are negative.
+        """
+
+        if self.hessian_extremum is None:
+            raise RuntimeError(
+                "Run find_extremum() first."
+            )
+
+        eig = np.linalg.eigvalsh(
+            self.hessian_extremum
+        )
+
+        return np.all(eig < 0)
+
+
+    def gradient_covariance(self, sigma_psi):
+        """
+        Calculate covariance of gradient uncertainty.
+
+        Uses central finite differences around the grid point
+        nearest to the extremum.
+
+        Parameters
+        ----------
+        sigma_psi : ndarray
+            Standard deviation of psi.
+
+        Returns
+        -------
+        ndarray
+            Covariance matrix of:
+
+                [psi_R, psi_Z]
+        """
+
+        if self.extremum is None:
+            raise RuntimeError(
+                "Run find_extremum() first."
+            )
+
+        R0, Z0 = self.extremum
+
+        distance = np.sqrt(
+            (self.grid.R - R0)**2 +
+            (self.grid.Z - Z0)**2
+        )
+
+        i, j = np.unravel_index(
+            np.argmin(distance),
+            distance.shape
+        )
+
+        # R direction (axis 0 because indexing='ij')
+        var_dpsi_dR = (
+            sigma_psi[i+1, j]**2 +
+            sigma_psi[i-1, j]**2
+        ) / (2*self.grid.dr)**2
+
+        # Z direction (axis 1)
+        var_dpsi_dZ = (
+            sigma_psi[i, j+1]**2 +
+            sigma_psi[i, j-1]**2
+        ) / (2*self.grid.dz)**2
+
+        return np.array([
+            [var_dpsi_dR, 0.0],
+            [0.0, var_dpsi_dZ]
+        ])
+
+
+    def location_covariance(self, sigma_psi):
+        """
+        Propagate psi uncertainty into extremum location covariance.
+
+        Parameters
+        ----------
+        sigma_psi : ndarray
+            Standard deviation of psi.
+
+        Returns
+        -------
+        ndarray
+            Covariance matrix:
+
+            [[Var(R), Cov(R,Z)],
+             [Cov(Z,R), Var(Z)]]
+        """
+
+        if self.extremum is None:
+            raise RuntimeError(
+                "Run find_extremum() first."
+            )
+
+        cov_grad = self.gradient_covariance(
+            sigma_psi
+        )
+
+        Hinv = np.linalg.inv(
+            self.hessian_extremum
+        )
+
+        return (
+            Hinv
+            @ cov_grad
+            @ Hinv.T
+        )
+
+
+    def location_error(self, sigma_psi):
+        """
+        Return 1-sigma uncertainty of extremum location.
+
+        Parameters
+        ----------
+        sigma_psi : ndarray
+            Standard deviation of psi.
+
+        Returns
+        -------
+        ndarray
+            [sigma_R, sigma_Z]
+        """
+
+        covariance = self.location_covariance(
+            sigma_psi
+        )
+
+        return np.sqrt(
+            np.diag(covariance)
+        )
+
+
 
 # NOTE: All methods are sensitive to noise. Add regularization or smoothing
-
 def naive_peak(
     psi: np.ndarray,
     grid: EquilibriumGrid
