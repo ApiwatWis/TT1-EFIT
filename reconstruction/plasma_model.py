@@ -319,10 +319,10 @@ class PlasmaModel:
         Calculate the covariance of fitted coefficients
         """
 
-        dof = self.A_reg.shape[0] - self.A_reg.shape[1]
-        sigma_r = np.linalg.norm(self.b_reg - self.A_reg @ U) / dof
+        dof = self.A_reg.shape[0] - self.A_reg.shape[1] # number of diagnostics - number of parameters
+        sigma_r = np.linalg.norm(self.b_reg - self.A_reg @ U) / np.sqrt(dof)
 
-        cov = sigma_r**2 * np.linalg.inv(self.A_reg.T @ self.A_reg)
+        cov = (sigma_r**2) * np.linalg.inv(self.A_reg.T @ self.A_reg)
 
         return cov
 
