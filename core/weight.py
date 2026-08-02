@@ -65,9 +65,7 @@ def calc_sigma(time_series: np.ndarray, solver:EFIT):
 
     sigma = np.empty(num_diagnostics)
     for j in range(num_diagnostics):
-        sigma[j] = np.mean(
-            _detrend(time_series, residual[:,j])**2
-            )
+        sigma[j] = np.std(_detrend(time_series, residual[:,j]))
 
     sigma_flux = sigma[:5]
     sigma_bprobe = sigma[5:-1]
