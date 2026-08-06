@@ -340,44 +340,18 @@ class PlasmaModel:
         -----
         The covariance is computed as:
 
-            cov = s^2 * (A.T @ W^2 @ A)^(-1)
+            cov = (A.T @ W^2 @ A)^(-1)
 
         where:
-            - s^2 is the estimated residual variance,
             - A is the design matrix,
             - W is the diagonal matrix of weights.
-
-        Infinite residual contributions are ignored by setting them to zero.
-        This occurs for diagnostics with zero weight, where the corresponding
-        residuals are not used in the fit.
         """
-
-        # Compute residuals between measured values and model predictions.
-        residual = self.b_vector - self.A @ U
-
-        # Calculate the weighted chi-square of the fit.
-        # Diagnostics with zero weight produce infinite values in the residual
-        # normalization; these are excluded by replacing positive infinities
-        # with zero.
-        chi2 = np.sum(
-            np.nan_to_num(
-                (residual / self.w_total)**2,
-                posinf=0
-            )
-        )
-
-        # Estimate the number of degrees of freedom:
-        # number of observations minus number of fitted parameters.
-        dof = self.A.shape[0] - self.A.shape[1]
-
-        # Estimate the variance of the residuals.
-        s2 = chi2 / dof
 
         # Construct the squared weight matrix used in the covariance calculation.
         W2 = np.diag(self.w_total**2)
 
         # Compute the covariance matrix of the fitted coefficients.
-        cov = s2 * np.linalg.inv(self.A.T @ W2 @ self.A)
+        cov = np.linalg.inv(self.A.T @ W2 @ self.A)
 
         return cov
 
