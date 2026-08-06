@@ -313,16 +313,71 @@ class PlasmaModel:
         }
 
         return popt
-
+    
     def calc_coeff_cov(self, U):
         """
-        Calculate the covariance of fitted coefficients
+        Calculate the covariance matrix of the fitted coefficients.
+
+        The covariance is estimated from the residual variance of the fit and
+        the weighted design matrix. The residual sum of squares is converted
+        into an estimate of the variance of the observations, which is then
+        propagated to the coefficient covariance matrix.
+
+        Parameters
+        ----------
+        U : numpy.ndarray
+            Fitted coefficient vector obtained from the weighted least-squares
+            solution.
+
+        Returns
+        -------
+        cov : numpy.ndarray
+            Covariance matrix of the fitted coefficients. The diagonal elements
+            represent the variances of individual coefficients, while the
+            off-diagonal elements represent their correlations.
+
+        Notes
+        -----
+        The covariance is computed as:
+
+            cov = s^2 * (A.T @ W^2 @ A)^(-1)
+
+        where:
+            - s^2 is the estimated residual variance,
+            - A is the design matrix,
+            - W is the diagonal matrix of weights.
+
+        Infinite residual contributions are ignored by setting them to zero.
+        This occurs for diagnostics with zero weight, where the corresponding
+        residuals are not used in the fit.
         """
 
-        dof = self.A_reg.shape[0] - self.A_reg.shape[1] # number of diagnostics - number of parameters
-        sigma_r = np.linalg.norm(self.b_reg - self.A_reg @ U) / np.sqrt(dof)
+        # Compute residuals between measured values and model predictions.
+        residual = self.b_vector - self.A @ U
 
-        cov = (sigma_r**2) * np.linalg.inv(self.A_reg.T @ self.A_reg)
+        # Calculate the weighted chi-square of the fit.
+        # Diagnostics with zero weight produce infinite values in the residual
+        # normalization; these are excluded by replacing positive infinities
+        # with zero.
+        chi2 = np.sum(
+            np.nan_to_num(
+                (residual / self.w_total)**2,
+                posinf=0
+            )
+        )
+
+        # Estimate the number of degrees of freedom:
+        # number of observations minus number of fitted parameters.
+        dof = self.A.shape[0] - self.A.shape[1]
+
+        # Estimate the variance of the residuals.
+        s2 = chi2 / dof
+
+        # Construct the squared weight matrix used in the covariance calculation.
+        W2 = np.diag(self.w_total**2)
+
+        # Compute the covariance matrix of the fitted coefficients.
+        cov = s2 * np.linalg.inv(self.A.T @ W2 @ self.A)
 
         return cov
 
