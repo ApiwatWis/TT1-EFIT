@@ -202,7 +202,7 @@ class PlasmaModel:
                 for i in range(self.num_pressure_basis)
             ])
 
-            pressure[idx] = -1 / self.delta_psi * np.dot(pressure_coeff, integral)
+            pressure[idx] = - self.delta_psi * np.dot(pressure_coeff, integral)
 
         return pressure
 
