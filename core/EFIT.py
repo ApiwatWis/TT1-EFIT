@@ -464,6 +464,24 @@ class EFIT:
 
         return loss_flux + loss_bprobe + loss_Ip
 
+    def _normalize_flux(self):
+        # Determine psi_axis and psi_edge for normalization
+        # Determine geometry from the CURRENT psi_i_plasma
+        psi_i_plasma_masked = np.where(self.vessel_mask, self.psi_i_plasma, -np.inf)
+        psi_axis = np.max(psi_i_plasma_masked)
+
+        # Determine psi_edge by interpolating the flux values at the inner limiter surface points
+        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_plasma)
+        psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))
+        psi_edge = np.max(psi_at_limiter)
+
+        # Safeguard: If plasma vanishes entirely, force a tiny gradient so SVD doesn't crash
+        if psi_axis <= psi_edge:   
+            psi_axis = psi_edge + 1e-4
+
+        # normalize psi_total
+        return self.plasma.calc_normalized_flux(self.psi_i_plasma, psi_axis, psi_edge), psi_axis, psi_edge
+
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
         self._check_existance(self.snapshot)
@@ -498,23 +516,7 @@ class EFIT:
         self.psi_init_plasma = psi_plasma
 
         for iteration in range(self.max_iterations):
-
-            # Determine psi_axis and psi_edge for normalization
-            # Determine geometry from the CURRENT psi_i_plasma
-            psi_i_plasma_masked = np.where(self.vessel_mask, self.psi_i_plasma, -np.inf)
-            psi_axis = np.max(psi_i_plasma_masked)
-
-            # Determine psi_edge by interpolating the flux values at the inner limiter surface points
-            psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_plasma)
-            psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))
-            psi_edge = np.max(psi_at_limiter)
-
-            # Safeguard: If plasma vanishes entirely, force a tiny gradient so SVD doesn't crash
-            if psi_axis <= psi_edge:   
-                psi_axis = psi_edge + 1e-4
-
-            # normalize psi_total
-            psi_i_plasma_norm = self.plasma.calc_normalized_flux(self.psi_i_plasma, psi_axis, psi_edge)
+            psi_i_plasma_norm, psi_axis, psi_edge = self._normalize_flux()
 
             # Optimize plasma parameters (alpha, beta) to minimize the combined error
             # using weighted SVD
@@ -631,8 +633,11 @@ class EFIT:
         history_dict["iteration"] = np.arange(0, iteration+1, 1)
         self.psi_total = self.psi_i_plasma + self.psi_coils
 
+        self.psi_n = self._normalize_flux()
+
         # use final J as initial guess for future
         self.J_phi_scaled_init = self.J_phi_scaled
+        self.psi_n, *_ = self._normalize_flux()
 
         return history_dict
     

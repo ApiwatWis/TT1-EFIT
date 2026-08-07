@@ -2,6 +2,7 @@ import os
 from tqdm import tqdm
 import numpy as np
 import matplotlib.pyplot as plt
+from scipy.integrate import quad
 
 class PlasmaModel:
     """
@@ -66,6 +67,8 @@ class PlasmaModel:
             return np.ones_like(psi_total) * 2.0  # Treat everything as vacuum
 
         psi_n = (psi_total - psi_axis) / (psi_edge - psi_axis)
+        self.psi_n = psi_n
+        self.delta_psi = psi_edge - psi_axis
         return psi_n
 
     def scale_current_to_measured_Ip(self, J_phi: np.ndarray, dR: float, dZ: float, measured_Ip: float):
@@ -140,7 +143,7 @@ class PlasmaModel:
         psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0, 1], [0, 1]))
         
         return psi_plasma   
-    
+
     def calc_current_density(self, R_grid: np.ndarray, psi_n: np.ndarray, popt: np.ndarray[float]) -> np.ndarray:
         """
         Calculates J_phi using a 2nd-order zero-edge polynomial profile basis.
@@ -179,7 +182,30 @@ class PlasmaModel:
         # J_phi = np.clip(J_phi, 0.0, None)
         
         return J_phi
-    
+
+    def calc_plasma_pressure(self, grid) -> np.ndarray:
+        pressure_coeff = self.U[:self.num_pressure_basis]
+
+        pressure = np.zeros_like(self.psi_n)
+
+        inside_plasma = (self.psi_n >= 0.0) & (self.psi_n <= 1.0)
+
+        for idx, psi_n in np.ndenumerate(self.psi_n):
+            if not inside_plasma[idx]:
+                continue
+
+            integral = np.array([
+                quad(
+                    lambda psi: self.pressure_basis[i](grid.R[idx],psi) / grid.R[idx],
+                    psi_n, 1
+                )[0] 
+                for i in range(self.num_pressure_basis)
+            ])
+
+            pressure[idx] = -1 / self.delta_psi * np.dot(pressure_coeff, integral)
+
+        return pressure
+
     def _setup_weights(self, flux_measured, bprobe_measured, noise_flux, noise_bprobe, noise_Ip):
         """
         Helper functions to setup total weights in parameters optimizaiton
