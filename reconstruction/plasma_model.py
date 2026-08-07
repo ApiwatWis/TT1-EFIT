@@ -206,6 +206,19 @@ class PlasmaModel:
 
         return pressure
 
+    def calc_beta_poloidal(self, pressure_mesh, grid, Ip, a_minor):
+        dA = grid.dr * grid.dz
+
+        weights = grid.R * dA
+
+        P_avg = np.sum(pressure_mesh * weights) / np.sum(weights)
+
+        B_theta = self.mu0 * Ip / (2.0 * np.pi * a_minor)
+
+        beta_poloidal = 2.0 * self.mu0 * P_avg / B_theta**2
+
+        return beta_poloidal
+
     def _setup_weights(self, flux_measured, bprobe_measured, noise_flux, noise_bprobe, noise_Ip):
         """
         Helper functions to setup total weights in parameters optimizaiton
