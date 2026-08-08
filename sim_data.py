@@ -176,14 +176,14 @@ def plot_flux(df_sim: pd.DataFrame, label):
     )
 
     for axis, col in zip(ax, flux_cols):
-        axis.plot(df_sim["time"] * 1000.0, df_sim[col], color = "blue", label = label)
+        axis.plot(df_sim["time"], df_sim[col], color = "blue", label = label)
 
         axis.set_title(col)
         axis.set_ylim(flux_ymin, flux_ymax)
         axis.set_ylabel(r"$\psi$ [Wb]")
         axis.grid(True)
 
-    ax[-1].set_xlabel("time [ms]")
+    ax[-1].set_xlabel("time [s]")
 
     fig.suptitle("Simulated flux loop signals")
     plt.tight_layout()
@@ -225,7 +225,7 @@ def plot_bprobe(df_sim: pd.DataFrame, label):
     for axis, col in zip(ax.flatten(), probe_cols):
 
         axis.plot(
-            df_sim["time"] * 1000.0,
+            df_sim["time"],
             df_sim[col],
             color="blue",
             label=label
@@ -235,8 +235,8 @@ def plot_bprobe(df_sim: pd.DataFrame, label):
         axis.set_ylim(probe_ymin, probe_ymax)
         axis.grid(True)
 
-    ax.flatten()[-1].set_xlabel("time [ms]")
-    ax.flatten()[-2].set_xlabel("time [ms]")
+    ax.flatten()[-1].set_xlabel("time [s]")
+    ax.flatten()[-2].set_xlabel("time [s]")
 
     for axis in ax[:, 0]:
         axis.set_ylabel("Magnetic signal [T]")
