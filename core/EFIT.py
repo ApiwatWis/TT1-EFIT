@@ -539,8 +539,6 @@ class EFIT:
             J_phi_new = self.plasma.calc_current_density(
                 self.grid.R, psi_i_plasma_norm, params
             )
-            # Scale J_phi BEFORE calculating its flux
-            J_phi_new = self.plasma.scale_current_to_measured_Ip(J_phi_new, self.grid.dr, self.grid.dz, exp_Ip)
 
             psi_plasma_new = self.plasma.calc_plasma_flux(self.grid, J_phi_new, self.G_plasma_matrix)
             psi_i_plasma_new = psi_plasma_new

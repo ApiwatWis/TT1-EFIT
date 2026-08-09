@@ -17,7 +17,8 @@ warnings.filterwarnings('ignore')
 # region --- instantiate EFIT class ---
 # shot_num, run_num = 1641, 1003
 
-shot_lst = [969,2766,3970,4398,4384,4318,4052]
+# shot_lst = [969,2766,3970,4398,4384,4318,4052]
+shot_lst = [1641]
 run_num = 1003
 for shot_num in shot_lst:
 

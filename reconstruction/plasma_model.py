@@ -85,7 +85,7 @@ class PlasmaModel:
         # Create a scaling factor
         scaling_factor = measured_Ip / simulated_Ip
         self.scaling_factor = scaling_factor
-        
+
         # Scale the entire 2D current profile
         return J_phi * scaling_factor
     
