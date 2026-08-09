@@ -146,7 +146,8 @@ class EFIT:
         self.lim_inner_surface_r, self.lim_inner_surface_z = tt1.get_inner_limiter_surface(R_center = self.R_center_vessel, Z_center=self.Z_center_vessel)
 
         # calculates or read existing green matrix
-        self.G_plasma_matrix = self.plasma.get_plasma_response(self.grid, self.gm)
+        #TODO: recalculate matrix and remove -1
+        self.G_plasma_matrix = -1*self.plasma.get_plasma_response(self.grid, self.gm)
 
         ### Derived parametes ###
         self.flux_pos =  self._extract_flux_loop_pos(self.flux_loop_indices)
@@ -467,17 +468,17 @@ class EFIT:
     def _normalize_flux(self):
         # Determine psi_axis and psi_edge for normalization
         # Determine geometry from the CURRENT psi_i_plasma
-        psi_i_plasma_masked = np.where(self.vessel_mask, self.psi_i_plasma, -np.inf)
-        psi_axis = np.max(psi_i_plasma_masked)
+        psi_i_plasma_masked = np.where(self.vessel_mask, self.psi_i_plasma, np.inf)
+        psi_axis = np.min(psi_i_plasma_masked)
 
         # Determine psi_edge by interpolating the flux values at the inner limiter surface points
         psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_plasma)
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))
-        psi_edge = np.max(psi_at_limiter)
+        psi_edge = np.min(psi_at_limiter)
 
         # Safeguard: If plasma vanishes entirely, force a tiny gradient so SVD doesn't crash
-        if psi_axis <= psi_edge:   
-            psi_axis = psi_edge + 1e-4
+        if psi_axis >= psi_edge:   
+            psi_axis = psi_edge - 1e-4
 
         # normalize psi_total
         return self.plasma.calc_normalized_flux(self.psi_i_plasma, psi_axis, psi_edge), psi_axis, psi_edge
@@ -642,7 +643,7 @@ class EFIT:
     def cal_psi_edge(self):
         psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_plasma)
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
-        self.psi_edge = np.max(psi_at_limiter)  
+        self.psi_edge = np.min(psi_at_limiter)  
         return self.psi_edge
 
 if __name__ == "__main__":

@@ -55,7 +55,7 @@ class GreenMatrixGenerator:
         term1 = ((2 - k2) * K) - (2 * E)
         factor = (self.mu0 * np.sqrt(R_s * R_d)) / k  / (2*np.pi) # multiply by mu0 to retrieve solution of G-S
         
-        return factor * term1
+        return factor * term1 * -1
 
     def b_field_green(self, R_s: float, z_s: float, R_d: float, z_d: float):
         """

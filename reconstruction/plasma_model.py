@@ -66,7 +66,7 @@ class PlasmaModel:
         if np.isclose(psi_edge, psi_axis):
             return np.ones_like(psi_total) * 2.0  # Treat everything as vacuum
 
-        psi_n = (psi_total - psi_axis) / (psi_edge - psi_axis)
+        psi_n = (psi_edge - psi_total) / (psi_edge - psi_axis)
         self.psi_n = psi_n
         self.delta_psi = psi_edge - psi_axis
         return psi_n
@@ -197,7 +197,7 @@ class PlasmaModel:
             integral = np.array([
                 quad(
                     lambda psi: self.pressure_basis[i](grid.R[idx],psi) / grid.R[idx],
-                    psi_n, 1
+                    0, psi_n
                 )[0] 
                 for i in range(self.num_pressure_basis)
             ])
@@ -501,10 +501,10 @@ class PlasmaModel:
 
         # Magnetic Axis (Assuming positive Ip Hill topology)
         if vessel_mask is not None: # If a vessel mask is provided, only consider points inside the vessel for finding the axis
-            psi_masked = np.where(vessel_mask, psi_total, -np.inf)
-            axis_idx_R, axis_idx_Z = np.unravel_index(np.argmax(psi_masked), psi_total.shape)
+            psi_masked = np.where(vessel_mask, psi_total, np.inf)
+            axis_idx_R, axis_idx_Z = np.unravel_index(np.argmin(psi_masked), psi_total.shape)
         else:   # Otherwise, find the axis from the entire grid (This may cause issues if there are numerical artifacts outside the vessel)
-            axis_idx_R, axis_idx_Z = np.unravel_index(np.argmax(psi_total), psi_total.shape)
+            axis_idx_R, axis_idx_Z = np.unravel_index(np.argmin(psi_total), psi_total.shape)
 
         R_axis = grid.r_1d[axis_idx_R]
         Z_axis = grid.z_1d[axis_idx_Z]
@@ -514,7 +514,7 @@ class PlasmaModel:
         
         # 2. Find all R coordinates where the flux is greater than or equal to the edge flux
         # (This assumes a positive plasma current where psi_axis > psi_edge)
-        inside_plasma_R = grid.r_1d[psi_midplane >= psi_edge]
+        inside_plasma_R = grid.r_1d[psi_midplane <= psi_edge]
         
         if len(inside_plasma_R) > 0:
             R_in = np.min(inside_plasma_R)
