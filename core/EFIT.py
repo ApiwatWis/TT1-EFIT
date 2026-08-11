@@ -119,7 +119,7 @@ class EFIT:
         # optmization parameters
         self.max_iterations: int = 100
         self.tolerance: float = 1e-3
-        self.mixing_fraction: float = 0.5
+        self.mixing_fraction: float = 0.2
 
         self.noise_flux = lambda exp_flux: (
             np.ones_like(np.asarray(exp_flux))
@@ -543,6 +543,8 @@ class EFIT:
 
             psi_plasma_new = self.plasma.calc_plasma_flux(self.grid, J_phi_new, self.G_plasma_matrix)
             psi_i_plasma_new = psi_plasma_new
+            
+            delta_psi_ = np.linalg.norm(psi_i_plasma_new - self.psi_i_plasma)
                 
             # Update for next iteration
             self.psi_i_plasma = (self.mixing_fraction * psi_i_plasma_new) + ((1.0 - self.mixing_fraction) * self.psi_i_plasma)
@@ -552,7 +554,6 @@ class EFIT:
             macro_quant = self.plasma.get_macroscopic_parameters(self.grid, psi_i_plasma_new, psi_edge)
 
             # calculate change in norm of psi from last iteration    
-            delta_psi_ = np.linalg.norm(psi_i_plasma_new - self.psi_i_plasma)
 
             # store in history
             params = {
@@ -635,7 +636,7 @@ class EFIT:
         self.psi_n = self._normalize_flux()
 
         # use final J as initial guess for future
-        self.J_phi_scaled_init = self.J_phi_scaled
+        # self.J_phi_scaled_init = self.J_phi_scaled
         self.psi_n, *_ = self._normalize_flux()
 
         return history_dict

@@ -140,7 +140,7 @@ class PlasmaModel:
         
         # Matrix multiplication over the source axes (0 and 1)
         # This collapses the 4D matrix against the 2D current grid, leaving a 2D flux grid
-        psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0, 1], [0, 1]))
+        psi_plasma = np.tensordot(I_grid, G_matrix, axes=([0,1], [0,1]))
         
         return psi_plasma   
 
@@ -176,8 +176,6 @@ class PlasmaModel:
         toroidal_effect = np.tensordot(self.U[self.num_pressure_basis:], computed_toroidal_basis, axes=(0,0))
 
         J_phi[inside_plasma] = pressure_effect + toroidal_effect
-
-        # J_phi = np.clip(J_phi, 0.0, None)
         
         return J_phi
 
@@ -352,43 +350,11 @@ class PlasmaModel:
         return popt
     
     def calc_coeff_cov(self, U):
-        """
-        Calculate the covariance matrix of the fitted coefficients.
+        # Weighted normal matrix
+        normal_matrix = self.A.T @ np.diag(self.w_total**2) @ self.A
 
-        The covariance is estimated from the residual variance of the fit and
-        the weighted design matrix. The residual sum of squares is converted
-        into an estimate of the variance of the observations, which is then
-        propagated to the coefficient covariance matrix.
-
-        Parameters
-        ----------
-        U : numpy.ndarray
-            Fitted coefficient vector obtained from the weighted least-squares
-            solution.
-
-        Returns
-        -------
-        cov : numpy.ndarray
-            Covariance matrix of the fitted coefficients. The diagonal elements
-            represent the variances of individual coefficients, while the
-            off-diagonal elements represent their correlations.
-
-        Notes
-        -----
-        The covariance is computed as:
-
-            cov = (A.T @ W^2 @ A)^(-1)
-
-        where:
-            - A is the design matrix,
-            - W is the diagonal matrix of weights.
-        """
-
-        # Construct the squared weight matrix used in the covariance calculation.
-        W2 = np.diag(self.w_total**2)
-
-        # Compute the covariance matrix of the fitted coefficients.
-        cov = np.linalg.inv(self.A.T @ W2 @ self.A)
+        # Covariance
+        cov = np.linalg.inv(normal_matrix)
 
         return cov
 
