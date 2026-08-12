@@ -16,7 +16,7 @@ warnings.filterwarnings('ignore')
 
 
 shot_lst = [1641,1643,3970,4052,4318,4384,969]
-# shot_lst = [1641]
+shot_lst = [1641]
 run_num = 1003
 for shot_num in shot_lst:
 
@@ -257,7 +257,7 @@ for shot_num in shot_lst:
 
         # save pressure and / or beta_poloidal
         if record_pressure or record_beta:
-            pressure = solver.plasma.calc_plasma_pressure(solver.grid)
+            pressure = np.abs(solver.plasma.calc_plasma_pressure(solver.grid))
             if record_pressure:
                 dir_path = os.path.join(save_path, 'pressure')
 
