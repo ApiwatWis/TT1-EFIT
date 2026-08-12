@@ -304,7 +304,7 @@ if __name__ == "__main__":
     time_series = pd.Series(np.linspace(0, 440, 200) / 1000.0)
 
     # define simulation number
-    sim_num = 12
+    sim_num = 13
     save_path = os.path.join('data_io', 'exp_data', 'sim', str(sim_num))
     os.makedirs(name=save_path, exist_ok=True)
 
@@ -320,7 +320,7 @@ if __name__ == "__main__":
     )
 
     Z_axis = 1 * (
-        -1e-3 * np.sin(
+        -0.1 * np.sin(
             4 * np.pi * (time_series)
             / (time_series.iloc[-1])
         )

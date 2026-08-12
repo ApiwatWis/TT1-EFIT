@@ -350,6 +350,10 @@ class PlasmaModel:
         return popt
     
     def calc_coeff_cov(self, U):
+
+        residual = self.b_vector -  self.A @ self.U
+        chi2 = np.sum((self.w_total * residual)**2)
+        s2 = chi2 / (self.A.shape[0] - self.A.shape[1])
         # Weighted normal matrix
         normal_matrix = self.A.T @ np.diag(self.w_total**2) @ self.A
 

@@ -523,13 +523,13 @@ class EFIT:
         self.psi_init_plasma = psi_plasma
 
         for iteration in range(self.max_iterations):
-            psi_i_plasma_norm, psi_axis, psi_edge = self._normalize_flux()
+            psi_tota_n, psi_axis, psi_edge = self._normalize_flux()
 
             # Optimize plasma parameters (alpha, beta) to minimize the combined error
             # using weighted SVD
 
             params = self.plasma.optimize_parameters(
-                self.grid, psi_i_plasma_norm, exp_Ip, 
+                self.grid, psi_tota_n, exp_Ip, 
                 exp_flux, exp_bprobe, 
                 self.vac_loops, self.vac_bprobe, 
                 self.G_flux, self.G_bprobe,
@@ -544,7 +544,7 @@ class EFIT:
             res = self._cal_loss(exp_flux, exp_bprobe, exp_Ip, np.array(opt_alpha + opt_beta))
 
             J_phi_new = self.plasma.calc_current_density(
-                self.grid.R, psi_i_plasma_norm, params
+                self.grid.R, psi_tota_n, params
             )
 
             psi_plasma_new = self.plasma.calc_plasma_flux(self.grid, J_phi_new, self.G_plasma_matrix)
