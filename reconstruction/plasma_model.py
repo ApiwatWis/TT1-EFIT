@@ -267,7 +267,7 @@ class PlasmaModel:
         return A_matrix
 
     def _subtract_vacuum_signal(self, flux_measured, bprobe_measured, exp_Ip, vac_flux, vac_bprobe):
-        b_flux = np.array(flux_measured) - np.array(vac_flux)
+        b_flux = -1 * np.array(flux_measured) - np.array(vac_flux) # psi = -poloidal_flux / 2pi
         b_bprobe = np.array(bprobe_measured) - np.array(vac_bprobe)
         b_Ip = np.array([exp_Ip])
         b_vector = np.concatenate([b_flux, b_bprobe, b_Ip])

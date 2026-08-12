@@ -14,14 +14,14 @@ from reconstruction.extremum_solver import NewtonExtremum
 
 warnings.filterwarnings('ignore')
 
-# region --- instantiate EFIT class ---
-# shot_num, run_num = 1641, 1003
 
-# shot_lst = [969,2766,3970,4398,4384,4318,4052]
-shot_lst = [1641]
+shot_lst = [1641,1643,3970,4052,4318,4384,969]
+# shot_lst = [1641]
 run_num = 1003
 for shot_num in shot_lst:
 
+    # region --- instantiate EFIT class ---
+    # shot_num, run_num = 1641, 1003
     solver = EFIT(
         TT1Machine(shot=shot_num, run=run_num)
     )
@@ -31,11 +31,12 @@ for shot_num in shot_lst:
         os.path.join("core", "computed_green", "G_coils_matrix", "1641_64x64.pkl"),
         "rb"
         ) as G_coils_matrix:
-            solver.G_coils_matrix = pickle.load(G_coils_matrix)
+            solver.G_coils_matrix = pickle.load(G_coils_matrix) * -1
 
     # setup optimization parameters
     solver.max_iterations = 50
-    solver.tolerance = 1e-5
+    solver.tolerance = 1e-3
+    solver.mixing_fraction = 0.55
 
     # calculate sigma from pre-shot window
     discharge_begin, discharge_end = solver.tt1.get_discharge_time()
@@ -94,11 +95,11 @@ for shot_num in shot_lst:
 
         solver.plasma.set_basis(
             pressure_basis=[
-                lambda R_in, psi_in, i=i: R_in * (psi_in**(i - 1) - psi_in**i)
+                lambda R_in, psi_in, i=i: R_in * psi_in **i
                 for i in range(1, n_pressure + 1)
             ],
             toroidal_basis=[
-                lambda R_in, psi_in, i=i: 1 / (solver.plasma.mu0 * R_in) * (psi_in**(i - 1) - psi_in**i)
+                lambda R_in, psi_in, i=i: 1 / (solver.plasma.mu0 * R_in) * psi_in ** i
                 for i in range(1, n_toroidal + 1)
             ],
         )
@@ -111,8 +112,8 @@ for shot_num in shot_lst:
         Returns the optimization history from the second stage.
         """
         # Stage 1: higher-order
-        L = np.diag([1.0,0.5,0.5,0.5,1.0])
-        set_basis_and_regularization(solver, n_pressure=4, n_toroidal=1, L=L, lambda_reg=1e-10)
+        L = np.diag([1.0,1.0,1.0])
+        set_basis_and_regularization(solver, n_pressure=2, n_toroidal=1, L=L, lambda_reg=1e-11)
         history = solver.picard_optimization(prev_R=prev_R, prev_Z=prev_Z, verbose=False)
 
         # Use stage 1 result as initial guess for stage 2
@@ -191,17 +192,9 @@ for shot_num in shot_lst:
         opt_signal.append(new_row)
 
         # Diagnostic signal
-        flux_loop_signal = (
-            np.array(solver.snapshot["flux_loops"][:5]) - solver.vac_loops
-        )
-        bporbe_signal = (
-            np.array(solver.snapshot["b_field_pol_probes"]) - solver.vac_bprobe
-        )
         new_row = np.concatenate([
             [solver._current_time], 
-            flux_loop_signal,
-            bporbe_signal,
-            [solver.snapshot["Ip"][0]],
+            solver.plasma.b_vector
         ])
         meas_signal.append(new_row)
     # endregion
@@ -304,6 +297,7 @@ for shot_num in shot_lst:
                 contour_label='Toroidal Current Density [A/m^2]',
             )
 
+        solver.J_phi_scaled_init = solver.J_phi_scaled
     # endregion
 
     # record beta of multiple shots
@@ -355,7 +349,7 @@ for shot_num in shot_lst:
         macro_quant['time'], macro_quant["a_minor"],
         color="green", label="EFIT", marker="."
     )
-    ax_a.set_xlabel("Time (ms)")
+    ax_a.set_xlabel("Time (s)")
     ax_a.set_ylabel("a_minor (m)")
     ax_a.set_ylim(0.0, 0.25)
     ax_a.grid(True)
@@ -412,40 +406,60 @@ for shot_num in shot_lst:
 
         plt.tight_layout()
         plt.savefig(os.path.join(save_path, 'opt_b.png'))
-
+        
         # --- Ip signal plot ---
-        fig, ax = plt.subplots(1,1,figsize=(8,6))
+        fig, ax = plt.subplots(1, 1, figsize=(8, 6))
+
+        # Extract signals
+        opt_ip = np.asarray(opt_signal_df['Ip'])
+        meas_ip = np.asarray(meas_signal_df['Ip'])
+
+        # RMSE
+        rmse = np.sqrt(np.mean((opt_ip - meas_ip) ** 2))
+
+        # RMSE as percentage of measured signal RMS
+        rmse_percent = (
+            rmse / np.sqrt(np.mean(meas_ip ** 2))
+        ) * 100
+
         ax.plot(
             opt_signal_df['time'],
-            opt_signal_df['Ip'], 
-            label = 'optimized',
-            color = 'blue'
+            opt_ip,
+            label='optimized',
+            color='blue'
         )
 
         ax.plot(
             meas_signal_df['time'],
-            meas_signal_df['Ip'], 
-            label = 'raw', color = 'red', ls = '--'
+            meas_ip,
+            label='raw',
+            color='red',
+            ls='--'
         )
 
         ax.set_xlabel('time [s]')
         ax.set_ylabel('Ip [A]')
-        ax.legend()
+
+        # Add RMSE % to legend
+        ax.legend(
+            title=f'RMSE = {rmse_percent:.2f}%'
+        )
 
         fig.suptitle(
             f"Comparison of optimized Ip and measured Ip\n(shot {shot_num})"
         )
 
-        plt.savefig(os.path.join(save_path, 'opt_ip.png'))
-        
+        plt.savefig(
+            os.path.join(save_path, 'opt_ip.png')
+        )
     # endregion
 
     # region record beta poloidal
     if record_beta:
         beta = np.asarray(beta)
 
-        mask = np.isfinite(beta) & (np.abs(beta) < 5)
-        beta_filtered = -beta[mask]
+        mask = np.isfinite(beta) & (0 < beta) & (np.abs(beta) < 5)
+        beta_filtered = beta[mask]
 
         fig, ax = plt.subplots(figsize=(8, 6))
 
@@ -458,7 +472,7 @@ for shot_num in shot_lst:
             f'{shot_num=}, {run_num=}'
         )
 
-        ax.axvline(np.mean(-beta[mask]), color = 'red', ls = '--')
+        ax.axvline(np.mean(beta[mask]), color = 'red', ls = '--')
 
         ax.grid(True, alpha=0.3)
         plt.savefig(os.path.join(save_path, 'beta.png'))
