@@ -26,14 +26,7 @@ for shot_num in shot_lst:
     solver = EFIT(
         TT1Machine(shot=shot_num, run=run_num)
     )
-
-    # load precomputed green matrix of machine's coils
-    with open(
-        os.path.join("core", "computed_green", "G_coils_matrix", "1641_64x64.pkl"),
-        "rb"
-        ) as G_coils_matrix:
-            solver.G_coils_matrix = pickle.load(G_coils_matrix) * -1
-
+    
     # setup optimization parameters
     solver.max_iterations = 50
     solver.tolerance = 1e-3

@@ -3,6 +3,7 @@ from matplotlib import pyplot as plt
 from tqdm import tqdm
 import os
 import warnings
+import pickle
 
 from scipy import interpolate as interp
 from typing import Callable
@@ -147,7 +148,7 @@ class EFIT:
 
         # calculates or read existing green matrix
         #TODO: recalculate matrix and remove -1
-        self.G_plasma_matrix = -1*self.plasma.get_plasma_response(self.grid, self.gm)
+        self.G_plasma_matrix = self.plasma.get_plasma_response(self.grid, self.gm)
 
         ### Derived parametes ###
         self.flux_pos =  self._extract_flux_loop_pos(self.flux_loop_indices)
@@ -160,9 +161,23 @@ class EFIT:
         # flux loops
         self.vac_loops: np.ndarray = None
         self.G_flux: np.ndarray = None
-
+        
         # vacuum flux
-        self.G_coils_matrix: np.ndarray = None
+        G_coils_path = os.path.join(
+            "core",
+            "computed_green",
+            "G_coils_matrix",
+            f"{self.tt1.shot}_{self.grid.nr}x{self.grid.nz}.pkl"
+        )
+
+        if os.path.exists(G_coils_path):
+            with open(G_coils_path, "rb") as f:
+                self.G_coils_matrix = pickle.load(f)
+        else:
+            self.G_coils_matrix = self._cal_G_coils_matrix()
+            with open(G_coils_path, "wb") as f:
+                pickle.dump(self.G_coils_matrix, f)
+            
         self.psi_coils: np.ndarray = None
 
         # total flux
