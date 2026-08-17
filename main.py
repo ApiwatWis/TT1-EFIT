@@ -15,8 +15,7 @@ from reconstruction.extremum_solver import NewtonExtremum
 warnings.filterwarnings('ignore')
 
 
-shot_lst = [1641,1643,3970,4052,4318,4384,969]
-shot_lst = [1641]
+shot_lst = [969]
 run_num = 1003
 for shot_num in shot_lst:
 
@@ -224,7 +223,7 @@ for shot_num in shot_lst:
     # Main time loop
 
     for i in tqdm(
-            range(len(time_arr)), desc="analyzing time series"
+            range(len(time_arr)), desc=f"analyzing {shot_num=}"
     ):
         # update data to new time step
         curr_time = time_arr[i]
@@ -243,7 +242,7 @@ for shot_num in shot_lst:
         if optimization_history['delta_psi'][-1] > solver.tolerance:
             print(f"Unconverged solution {curr_time=} s")
             solver.J_phi_scaled_init = solver.initialize_scaled_J(prev_R, prev_Z)
-            continue
+            # continue
 
         # Extract macroscopic quantities
         R_opt, Z_opt, R_err, Z_err, a_minor = extract_macroscopic_quantities(
