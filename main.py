@@ -14,13 +14,15 @@ from reconstruction.extremum_solver import NewtonExtremum
 
 warnings.filterwarnings('ignore')
 
+def print_sigma_weight(diagnostic, sigma):
+    weight = 1.0 / sigma
+    print(f"{diagnostic}: sigma = {sigma:.6e}, weight = {weight:.6e}")
+    return weight
 
-shot_lst = [969]
+shot_lst = [1641]
 run_num = 1003
 for shot_num in shot_lst:
-
     # region --- instantiate EFIT class ---
-    # shot_num, run_num = 1641, 1003
     solver = EFIT(
         TT1Machine(shot=shot_num, run=run_num)
     )
@@ -43,6 +45,21 @@ for shot_num in shot_lst:
 
     (sigma_flux, sigma_bprobe, sigma_Ip), *_ = calc_sigma(time, solver)
 
+    # region print weights
+    # Flux loops: flux_loops[0] ... flux_loops[4]
+    for i, sigma in enumerate(sigma_flux):
+        print_sigma_weight(f"flux_loops{i}", sigma)
+
+
+    # Magnetic probes: GBP1T ... GBP12T
+    for i, sigma in enumerate(sigma_bprobe, start=1):
+        print_sigma_weight(f"GBP{i}T", sigma)
+
+
+    # Rogowski coil
+    print_sigma_weight("Rogowski", sigma_Ip)
+
+    # endregion
     solver.noise_flux = lambda exp_flux: sigma_flux
     solver.noise_bprobe = lambda exp_bprobe: sigma_bprobe
 
