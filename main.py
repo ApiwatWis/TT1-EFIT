@@ -19,9 +19,11 @@ def print_sigma_weight(diagnostic, sigma):
     print(f"{diagnostic}: sigma = {sigma:.6e}, weight = {weight:.6e}")
     return weight
 
-shot_lst = [1641]
+shot_lst = [4398]
 run_num = 1003
 for shot_num in shot_lst:
+    save_path = os.path.join('result', str(shot_num))
+
     # region --- instantiate EFIT class ---
     solver = EFIT(
         TT1Machine(shot=shot_num, run=run_num)
@@ -52,7 +54,37 @@ for shot_num in shot_lst:
     # Rogowski coil
     print_sigma_weight("Rogowski", sigma_Ip)
 
+    # create bar plot
+    labels = (
+        [f"flux_loops{i}" for i in range(len(sigma_flux))]
+        + [f"GBP{i}T" for i in range(1, len(sigma_bprobe) + 1)]
+        + ['Ip']
+    )
+
+    values = np.concatenate([
+        np.asarray(1/sigma_flux),
+        np.asarray(1/sigma_bprobe),
+        np.asarray([1/sigma_Ip])
+    ])
+
+    # Bar plot
+    fig, ax = plt.subplots(figsize=(12, 6))
+
+    ax.bar(labels, values)
+
+    # Logarithmic y-axis
+    ax.set_yscale("log")
+
+    ax.set_ylabel(r"$1/\sigma$")
+    ax.set_xlabel("Diagnostic")
+    ax.set_title("Diagnostics Weights")
+    ax.tick_params(axis="x", rotation=45)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(save_path, 'weigts'))
+    plt.close()
     # endregion
+
     solver.noise_flux = lambda exp_flux: sigma_flux
     solver.noise_bprobe = lambda exp_bprobe: sigma_bprobe
 
@@ -78,7 +110,6 @@ for shot_num in shot_lst:
     record_opt_signal = True
     record_beta = True
 
-    save_path = os.path.join('result', str(shot_num))
     record_pressure = True
     record_psi = True
     record_J = True
@@ -279,7 +310,7 @@ for shot_num in shot_lst:
 
             if record_beta:
                 beta.append(solver.plasma.calc_beta_poloidal(
-                    pressure, solver.grid, solver.snapshot["Ip"][0], optimization_history['a_minor'][-1]
+                    pressure, solver.grid, solver.snapshot["Ip"][0], optimization_history['a_minor'][-1] + 1e-10
                 ))
 
         # record optimized diagnostic signal
