@@ -209,56 +209,85 @@ class NewtonExtremum:
 
         return np.all(eig < 0)
 
-
     def gradient_covariance(self, sigma_psi):
         """
         Calculate covariance of gradient uncertainty.
-
+ 
         Uses central finite differences around the grid point
         nearest to the extremum.
-
+ 
         Parameters
         ----------
         sigma_psi : ndarray
             Standard deviation of psi.
-
+ 
         Returns
         -------
         ndarray
             Covariance matrix of:
-
+ 
                 [psi_R, psi_Z]
         """
-
+ 
         if self.extremum is None:
             raise RuntimeError(
                 "Run find_extremum() first."
             )
-
+ 
         R0, Z0 = self.extremum
-
+ 
         distance = np.sqrt(
             (self.grid.R - R0)**2 +
             (self.grid.Z - Z0)**2
         )
-
+ 
         i, j = np.unravel_index(
             np.argmin(distance),
             distance.shape
         )
-
+ 
+        nr, nz = self.grid.nr, self.grid.nz
+ 
         # R direction (axis 0 because indexing='ij')
-        var_dpsi_dR = (
-            sigma_psi[i+1, j]**2 +
-            sigma_psi[i-1, j]**2
-        ) / (2*self.grid.dr)**2
-
-        # Z direction (axis 1)
-        var_dpsi_dZ = (
-            sigma_psi[i, j+1]**2 +
-            sigma_psi[i, j-1]**2
-        ) / (2*self.grid.dz)**2
-
+        # Use a central difference away from the boundary. At i==0 or
+        # i==nr-1 there's no neighbor on one side (i-1 would silently wrap
+        # around via negative indexing, and i+1 would raise IndexError at
+        # the last row), so fall back to a one-sided difference there --
+        # note the denominator becomes dr^2, not (2*dr)^2, since a
+        # one-sided difference only spans a single grid spacing.
+        if 0 < i < nr - 1:
+            var_dpsi_dR = (
+                sigma_psi[i+1, j]**2 +
+                sigma_psi[i-1, j]**2
+            ) / (2*self.grid.dr)**2
+        elif i == 0:
+            var_dpsi_dR = (
+                sigma_psi[i+1, j]**2 +
+                sigma_psi[i, j]**2
+            ) / self.grid.dr**2
+        else:  # i == nr - 1
+            var_dpsi_dR = (
+                sigma_psi[i, j]**2 +
+                sigma_psi[i-1, j]**2
+            ) / self.grid.dr**2
+ 
+        # Z direction (axis 1) -- same one-sided fallback at j==0 / j==nz-1
+        if 0 < j < nz - 1:
+            var_dpsi_dZ = (
+                sigma_psi[i, j+1]**2 +
+                sigma_psi[i, j-1]**2
+            ) / (2*self.grid.dz)**2
+        elif j == 0:
+            var_dpsi_dZ = (
+                sigma_psi[i, j+1]**2 +
+                sigma_psi[i, j]**2
+            ) / self.grid.dz**2
+        else:  # j == nz - 1
+            var_dpsi_dZ = (
+                sigma_psi[i, j]**2 +
+                sigma_psi[i, j-1]**2
+            ) / self.grid.dz**2
+ 
         return np.array([
             [var_dpsi_dR, 0.0],
             [0.0, var_dpsi_dZ]

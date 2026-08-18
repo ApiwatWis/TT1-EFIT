@@ -19,7 +19,7 @@ def print_sigma_weight(diagnostic, sigma):
     print(f"{diagnostic}: sigma = {sigma:.6e}, weight = {weight:.6e}")
     return weight
 
-shot_lst = [4398]
+shot_lst = [1643]
 run_num = 1003
 for shot_num in shot_lst:
     save_path = os.path.join('result', str(shot_num))
