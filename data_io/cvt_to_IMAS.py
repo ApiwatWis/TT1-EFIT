@@ -133,8 +133,11 @@ def cvt_IMAS(
     return dst_output
 
 if __name__ == '__main__':
+    shots_to_cvt = (list(range(4380,4385+1)) + list(range(4389,4394+1)))
+    shots_to_cvt = [str(shot) for shot in shots_to_cvt]
+    print(shots_to_cvt)
     raw_dir = [
-        directory for directory in os.listdir(path) if str(directory) == '13'
+        directory for directory in os.listdir(path) if str(directory) in shots_to_cvt
         ]
 
     for directory in raw_dir:
