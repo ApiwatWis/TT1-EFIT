@@ -171,9 +171,11 @@ class EFIT:
         )
 
         if os.path.exists(G_coils_path):
+            print(f'loading {G_coils_path}')
             with open(G_coils_path, "rb") as f:
                 self.G_coils_matrix = pickle.load(f)
         else:
+            print(f'{G_coils_path} does not exist. Start computing...')
             self.G_coils_matrix = self._cal_G_coils_matrix()
             with open(G_coils_path, "wb") as f:
                 pickle.dump(self.G_coils_matrix, f)

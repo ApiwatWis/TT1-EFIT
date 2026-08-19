@@ -19,10 +19,11 @@ def print_sigma_weight(diagnostic, sigma):
     print(f"{diagnostic}: sigma = {sigma:.6e}, weight = {weight:.6e}")
     return weight
 
-shot_lst = [1643]
+shot_lst = (list(range(4380,4385+1)) + list(range(4389,4394+1)))
 run_num = 1003
 for shot_num in shot_lst:
     save_path = os.path.join('result', str(shot_num))
+    os.makedirs(save_path, exist_ok=True)
 
     # region --- instantiate EFIT class ---
     solver = EFIT(
@@ -81,7 +82,7 @@ for shot_num in shot_lst:
     ax.tick_params(axis="x", rotation=45)
 
     plt.tight_layout()
-    plt.savefig(os.path.join(save_path, 'weigts'))
+    plt.savefig(os.path.join(save_path, 'weights'))
     plt.close()
     # endregion
 
@@ -342,7 +343,7 @@ for shot_num in shot_lst:
 
     # record beta of multiple shots
     try:
-        with open('beta.pkl', 'rb') as f:
+        with open('beta_boronization.pkl', 'rb') as f:
             data = pickle.load(f)
     except FileNotFoundError:
         data = {}
