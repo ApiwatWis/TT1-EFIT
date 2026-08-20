@@ -2,6 +2,7 @@ import os
 import pickle
 import warnings
 
+import h5py
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -19,7 +20,34 @@ def print_sigma_weight(diagnostic, sigma):
     print(f"{diagnostic}: sigma = {sigma:.6e}, weight = {weight:.6e}")
     return weight
 
-shot_lst = (list(range(4380,4385+1)) + list(range(4389,4394+1)))
+def save_shot_to_hdf5(filename, shot_num, macro_quant):
+
+    with h5py.File(filename, "a") as f:
+
+        shot = f.require_group(f"shots/{shot_num}")
+
+        data = {
+            "time": macro_quant["time"],
+            "R_shift": macro_quant["R_center"],
+            "R_err": macro_quant["R_err"],
+            "Z_shift": macro_quant["Z_center"],
+            "Z_err": macro_quant["Z_err"],
+            "a_minor": macro_quant["a_minor"],
+        }
+
+        for name, values in data.items():
+
+            # Replace existing dataset
+            if name in shot:
+                del shot[name]
+
+            shot.create_dataset(
+                name,
+                data=np.asarray(values)
+            )
+            
+# shot_lst = (list(range(4380,4385+1)) + list(range(4389,4394+1)))
+shot_lst = [1641, 1643]
 run_num = 1003
 for shot_num in shot_lst:
     save_path = os.path.join('result', str(shot_num))
@@ -341,6 +369,13 @@ for shot_num in shot_lst:
         solver.J_phi_scaled_init = solver.J_phi_scaled
     # endregion
 
+    # region --- save as h5py ---
+    save_shot_to_hdf5(
+        "experiment.h5",
+        shot_num,
+        macro_quant
+    )
+
     # record beta of multiple shots
     try:
         with open('beta_boronization.pkl', 'rb') as f:
@@ -350,7 +385,7 @@ for shot_num in shot_lst:
 
     data[shot_num] = beta
 
-    with open('beta.pkl', 'wb') as f:
+    with open('beta_boronization.pkl', 'wb') as f:
         pickle.dump(data, f)
 
     # region --- plots post processed quantities ---
