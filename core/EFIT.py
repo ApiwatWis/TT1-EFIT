@@ -385,10 +385,14 @@ class EFIT:
     def _normal_projection(self, g_br, g_bz, theta):
         return (-g_br * np.sin(theta)) - (g_bz * np.cos(theta))
 
-    def _cal_bprboe(self):
+    def _cal_bprboe(self, projection='GBPT'):
         """
         Calculate vacuum magnetic field at each magnetic probes
         """
+        if projection == 'GBPT':
+            projection_function = self._tangential_projection
+        elif projection == 'GBPN':
+            projection_function = self._normal_projection
 
         self.vac_bprobe = np.zeros(len(self.bprobe_pos))
         for k, (R_d, z_d, theta) in enumerate(self.bprobe_pos):
@@ -397,7 +401,7 @@ class EFIT:
                 turns = coil.turns
                 for elem in coil.element:
                     g_br, g_bz = self.gm.b_field_green(elem.r, elem.z, R_d, z_d)
-                    b_proj = (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
+                    b_proj = projection_function(g_br, g_bz, theta)
                     self.vac_bprobe[k] += b_proj * I_s * turns
         
         # add effects of toroidal field coil
