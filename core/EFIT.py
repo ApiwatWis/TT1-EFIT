@@ -391,8 +391,17 @@ class EFIT:
         """
         if projection == 'GBPT':
             projection_function = self._tangential_projection
+            calibration_coeff = np.array([
+                1.30033E-07, 2.69785E-06, 4.59026E-06, 7.44631E-06, 7.72376E-06, -2.39202E-06, 
+                -6.88199E-07, -5.59296E-06, -6.88533E-06, -7.66234E-06, 2.92252E-05, 1.2445E-05
+            ])
+
         elif projection == 'GBPN':
             projection_function = self._normal_projection
+            calibration_coeff = np.array([
+                1.123733E-05, 1.122931E-05, 1.210495E-05, 1.145349E-05,-8.446227E-06, -5.782364E-07,
+                -2.774353E-06, 2.727578E-06, 1.008613E-05, 1.246334E-05, -1.864062E-06, -1.498169E-06
+            ])
 
         self.vac_bprobe = np.zeros(len(self.bprobe_pos))
         for k, (R_d, z_d, theta) in enumerate(self.bprobe_pos):
@@ -407,11 +416,6 @@ class EFIT:
         # add effects of toroidal field coil
 
         #calibration coefficients of GBP1T to GBP12T for toroidal field current
-        calibration_coeff = np.array([
-            1.30033E-07, 2.69785E-06, 4.59026E-06, 7.44631E-06, 7.72376E-06, -2.39202E-06, 
-            -6.88199E-07, -5.59296E-06, -6.88533E-06, -7.66234E-06, 2.92252E-05, 1.2445E-05
-        ])
-
         self.vac_bprobe += calibration_coeff[self.probe_indices] * self.snapshot["It"]
 
         return self.vac_bprobe
