@@ -522,7 +522,7 @@ class EFIT:
 
         # --- extract experimental data ---
         exp_flux = np.array(self.snapshot["flux_loops"])[self.flux_loop_indices]
-        exp_bprobe = np.array(self.snapshot["b_field_pol_probes"])[self.probe_indices]
+        exp_bprobe = np.array(self.snapshot["b_tangential"])[self.probe_indices]
         exp_Ip = self.snapshot["Ip"][0]
 
         # --- Picard Optimization ---

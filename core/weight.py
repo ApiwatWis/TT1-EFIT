@@ -30,7 +30,7 @@ def _sim_signal(solver:EFIT):
 def _load_signal(solver:EFIT):
 
     flux_signal = np.asarray(solver.snapshot['flux_loops'][:5])
-    bprobe_signal = np.asarray(solver.snapshot['b_field_pol_probes'])
+    bprobe_signal = np.asarray(solver.snapshot['b_tangential'])
     Ip_signal = np.array([solver.snapshot["Ip"][0]])
 
     return np.concatenate((flux_signal, bprobe_signal, Ip_signal))

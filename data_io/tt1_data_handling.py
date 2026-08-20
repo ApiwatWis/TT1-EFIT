@@ -241,8 +241,8 @@ class TT1Machine:
             'FlipIVF': FlipIVF,
             'pf_currents': [],
             'flux_loops': [],
-            'b_field_pol_probes': [],
-            'b_field_phi_probes': [],
+            'b_tangential': [],
+            'b_normal': [],
             'Ip': [],  # plasma current            
             'It': None   # toroidal field coils current
         }
@@ -272,13 +272,13 @@ class TT1Machine:
         for bp in self.magnetics.b_field_pol_probe:
             if bp.measure.time.size > 0:
                 f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['b_field_pol_probes'].append(float(f(time_point)))
+                snapshot['b_tangential'].append(float(f(time_point)))
 
         # Interpolate Phi B-probe data
         for bp in self.magnetics.b_field_tor_probe:
             if bp.measure.time.size > 0:
                 f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['b_field_phi_probes'].append(float(f(time_point)))
+                snapshot['b_normal'].append(float(f(time_point)))
 
         # Interpolate Plasma Current (Ip)
         for ip_data in self.magnetics.ip:
