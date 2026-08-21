@@ -154,7 +154,6 @@ class EFIT:
         self.lim_inner_surface_r, self.lim_inner_surface_z = tt1.get_inner_limiter_surface(R_center = self.R_center_vessel, Z_center=self.Z_center_vessel)
 
         # calculates or read existing green matrix
-        #TODO: recalculate matrix and remove -1
         self.G_plasma_matrix = self.plasma.get_plasma_response(self.grid, self.gm)
 
         ### Derived parametes ###
@@ -264,8 +263,8 @@ class EFIT:
             self.snapshot = self.load_snapshot(new_time)
             self.psi_coils = self.cal_vacuum_flux_on_grid()
             self.vac_loops = self._cal_vacuum_flux_at_loop()
-            self.vac_tangent = self._cal_bprboe(projection='GBPT')
-            self.vac_normal = self._cal_bprboe(projection='GBPN')
+            self.vac_tangent = self._cal_vac_b(projection='GBPT')
+            self.vac_normal = self._cal_vac_b(projection='GBPN')
 
         # TODO: Remove
         if new_current_density is not None and new_current_density != self.default_plasma_current_density_profile:
@@ -282,7 +281,7 @@ class EFIT:
             self.probe_indices = new_probe_indices
             self.bprobe_pos = self._extract_bprobe_pos(self.probe_indices)
             self.G_bprobe = self._cal_G_bprobe()
-            self.vac_tangent = self._cal_bprboe()
+            self.vac_tangent = self._cal_vac_b()
 
         return
 
@@ -402,7 +401,7 @@ class EFIT:
 
     ### Magnetic probes ###
 
-    def _cal_bprboe(self, projection='GBPT'):
+    def _cal_vac_b(self, projection):
         """
         Calculate vacuum magnetic field at each magnetic probes
         """
@@ -416,7 +415,7 @@ class EFIT:
 
         else: raise ValueError('Unknown projection: Choose GBPT or GBPN')
 
-        self.vac_tangent = np.zeros(len(self.bprobe_pos))
+        vac_signal = np.zeros(len(self.bprobe_pos))
         for k, (R_d, z_d, theta) in enumerate(self.bprobe_pos):
             for pf_i, coil in enumerate(self.tt1.pf_active.coil):
                 I_s = self.snapshot['pf_currents'][pf_i]
@@ -424,15 +423,18 @@ class EFIT:
                 for elem in coil.element:
                     g_br, g_bz = self.gm.b_field_green(elem.r, elem.z, R_d, z_d)
                     b_proj = projection_function(g_br, g_bz, theta)
-                    self.vac_tangent[k] += b_proj * I_s * turns
+                    vac_signal[k] += b_proj * I_s * turns
         
         # add effects of toroidal field coil
 
         #calibration coefficients of GBP1T to GBP12T for toroidal field current
-        self.vac_tangent += calibration_coeff[self.probe_indices] * self.snapshot["It"]
+        vac_signal += calibration_coeff[self.probe_indices] * self.snapshot["It"]
 
-        return self.vac_tangent
+        if projection.upper() == 'GBPT': self.vac_tangent = vac_signal
+        elif projection.upper() == 'GBPN': self.vac_normal = vac_signal
 
+        return vac_signal
+    
     def _cal_G_bprobe(self):
         """
         Calculate Green matrix of specified magnetic probes
@@ -539,7 +541,8 @@ class EFIT:
         if self.vac_loops is None: self.vac_loops = self._cal_vacuum_flux_at_loop()
         if self.G_flux is None: self.G_flux = self._cal_G_flux()
         if self.G_bprobe is None: self.G_bprobe = self._cal_G_bprobe()
-        if self.vac_tangent is None: self.vac_tangent = self._cal_bprboe()
+        if self.vac_tangent is None: self.vac_tangent = self._cal_vac_b(projection='GBPT')
+        if self.vac_normal is None: self.vac_normal = self._cal_vac_b(projection='GBPN')
 
         if self.J_phi_scaled_init is None:
             self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
