@@ -190,7 +190,7 @@ def plot_flux(df_sim: pd.DataFrame, label):
 
     return fig, ax
 
-def plot_bprobe(df_sim: pd.DataFrame, label):
+def plot_bprobe(df_sim: pd.DataFrame, label, projection):
     """
     Create a figure showing the simulated magnetic probe signals.
     
@@ -208,8 +208,8 @@ def plot_bprobe(df_sim: pd.DataFrame, label):
         ax is the 2D array of Axes objects.
     """
 
-    # probe_cols = [f"GBP{i}T" for i in range(1, 13)]
-    probe_cols = [col for col in df_sim.columns if 'gbp' in col.lower()]
+    if projection=='GBPT': probe_cols = [f"GBP{i}T" for i in range(1, 13)]
+    elif projection=='GBPN': probe_cols = [f"GBP{i}N" for i in range(1, 13)]
 
     probe_ymin = df_sim[probe_cols].min().min()
     probe_ymax = df_sim[probe_cols].max().max()

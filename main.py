@@ -458,6 +458,7 @@ for shot_num in shot_lst:
             ['time']
             + [f"flux_loops{i}" for i in range(5)]
             + [f"GBP{i + 1}T" for i in range(12)]
+            + [f"GBP{i + 1}N" for i in range(12)]
             + ["Ip"]
         )
         opt_signal_df = pd.DataFrame(data=opt_signal, columns=columns)
@@ -474,8 +475,8 @@ for shot_num in shot_lst:
         fig_flux.suptitle(f"Comparison of optimized poloidal flux and measured (shot {shot_num})")
         fig_flux.savefig(os.path.join(save_path, 'opt_flux.png'))
 
-        # --- B-probe signal plot ---
-        fig_bprobe, ax_bprobe = plot_bprobe(df_sim=opt_signal_df, label="optimized signal")
+        # --- GBPT signal plot ---
+        fig_bprobe, ax_bprobe = plot_bprobe(df_sim=opt_signal_df, label="optimized signal", projection='GBPT')
 
         for i, ax in enumerate(ax_bprobe.flatten()):
             ax.plot(meas_signal_df['time'], meas_signal_df[f'GBP{i+1}T'], label="measured", color="red", linestyle="--")
@@ -487,7 +488,22 @@ for shot_num in shot_lst:
         )
 
         plt.tight_layout()
-        plt.savefig(os.path.join(save_path, 'opt_b.png'))
+        plt.savefig(os.path.join(save_path, 'gbpt.png'))
+
+        # --- GBPT signal plot ---
+        fig_bprobe, ax_bprobe = plot_bprobe(df_sim=opt_signal_df, label="optimized signal", projection='GBPN')
+
+        for i, ax in enumerate(ax_bprobe.flatten()):
+            ax.plot(meas_signal_df['time'], meas_signal_df[f'GBP{i+1}N'], label="measured", color="red", linestyle="--")
+            ax.autoscale(enable=True, axis="y")
+            ax.legend(loc="lower right")
+
+        fig_bprobe.suptitle(
+            f"Comparison of optimized B-probe and measured signals\n(shot {shot_num})"
+        )
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(save_path, 'gbpn.png'))
         
         # --- Ip signal plot ---
         fig, ax = plt.subplots(1, 1, figsize=(8, 6))
