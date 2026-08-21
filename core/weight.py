@@ -17,23 +17,25 @@ from matplotlib import pyplot as plt
 from tqdm import tqdm
 import numpy as np
 
-num_diagnostics = 18 # 5 flux loops + 12 GBPT + 1 IP
+num_diagnostics = 30 # 5 flux loops + 12 GBPT + 1 IP
 
 def _sim_signal(solver:EFIT):
 
     flux_loop_sim = solver._cal_vacuum_flux_at_loop()
-    bprobe_sim = solver._cal_bprboe()
+    tangent_sim = solver._cal_bprboe(projection='GBPT')
+    normal_sim = solver._cal_bprboe(projection='GBPN')
     Ip_sim = np.array([0.0]) # pre-discharge should have no Ip
 
-    return np.concatenate((flux_loop_sim, bprobe_sim, Ip_sim))
+    return np.concatenate((flux_loop_sim, tangent_sim, normal_sim, Ip_sim))
 
 def _load_signal(solver:EFIT):
 
     flux_signal = np.asarray(solver.snapshot['flux_loops'][:5])
-    bprobe_signal = np.asarray(solver.snapshot['b_tangential'])
+    tangent_signal = np.asarray(solver.snapshot['b_tangential'])
+    normal_signal = np.asarray(solver.snapshot['b_normal'])
     Ip_signal = np.array([solver.snapshot["Ip"][0]])
 
-    return np.concatenate((flux_signal, bprobe_signal, Ip_signal))
+    return np.concatenate((flux_signal, tangent_signal, normal_signal, Ip_signal))
     
 def _calc_residual(time_series: np.ndarray, solver:EFIT):
     """
@@ -67,10 +69,12 @@ def calc_sigma(time_series: np.ndarray, solver:EFIT):
     for j in range(num_diagnostics):
         sigma[j] = np.std(_detrend(time_series, residual[:,j]))
 
-    sigma_flux = sigma[:5]
-    sigma_bprobe = sigma[5:-1]
-    sigma_Ip = sigma[-1]
-    return (sigma_flux, sigma_bprobe, sigma_Ip), sim, exp_data
+    # TODO: prevent hard-coding
+    sigma_flux = sigma[:5]        # indices 0–4      → 5
+    sigma_tangent = sigma[5:17]   # indices 5–16     → 12
+    sigma_normal = sigma[17:29]   # indices 17–28    → 12
+    sigma_Ip = sigma[29]          # index 29         → 1
+    return (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip), sim, exp_data
 
 
 if __name__ == "__main__":
@@ -86,22 +90,22 @@ if __name__ == "__main__":
     time_series = np.linspace(0,discharge_time[0],20)
     sigma, sim, exp_data = calc_sigma(time_series, solver)
 
-    fig, ax = plt.subplots(nrows=2,ncols=1)
+    fig, axs = plt.subplots(nrows=3,ncols=1)
 
     flux_label = [f'flux_loop{i+1}' for i in range(5)]
-    probe_label = [f'GBP{i+1}T' for i in range(12)]
-    ax[0].bar(flux_label, height=sigma[0])
-    ax[1].bar(probe_label, height=sigma[1])
+    tangent_label = [f'GBP{i+1}T' for i in range(12)]
+    normal_label = [f'GBP{i+1}N' for i in range(12)]
+    axs[0].bar(flux_label, height=sigma[0])
+    axs[1].bar(tangent_label, height=sigma[1])
+    axs[2].bar(normal_label, height=sigma[2])
 
-    ax[0].set_yscale('log')
-    ax[1].set_yscale('log')
+    for ax in axs:
+        ax.set_yscale('log')
+        ax.tick_params(axis='x', labelrotation=45)
 
-
-    ax[0].tick_params(axis='x', labelrotation=45)
-    ax[1].tick_params(axis='x', labelrotation=45)
-
-    ax[0].set_ylabel("Mean squared residual of \n flux loops")
-    ax[1].set_ylabel("Mean squared residual of \n magnetic probes")
+    axs[0].set_ylabel("Mean squared residual of \n flux loops")
+    axs[1].set_ylabel("Mean squared residual of \n GBPT")
+    axs[2].set_ylabel("Mean squared residual of \n GBPN")
 
     fig.suptitle(f"Residual comparing simulation and experimental measurement \n {shot_number=}, {run_number=}")
     plt.show()
