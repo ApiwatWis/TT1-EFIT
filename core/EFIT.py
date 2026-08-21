@@ -394,22 +394,16 @@ class EFIT:
 
     ### Magnetic probes ###
 
-    def _tangential_projection(self, g_br, g_bz, theta):
-        return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
-
-    def _normal_projection(self, g_br, g_bz, theta):
-        return (-g_br * np.sin(theta)) - (g_bz * np.cos(theta))
-
     def _cal_bprboe(self, projection='GBPT'):
         """
         Calculate vacuum magnetic field at each magnetic probes
         """
         if projection.upper() == 'GBPT':
-            projection_function = self._tangential_projection
+            projection_function = self.plasma._tangential_projection
             calibration_coeff = self._calibration_tangent
 
         elif projection.upper() == 'GBPN':
-            projection_function = self._normal_projection
+            projection_function = self.plasma._normal_projection
             calibration_coeff = self._calibration_normal
 
         else: raise ValueError('Unknown projection: Choose GBPT or GBPN')

@@ -35,7 +35,9 @@ class PlasmaModel:
         # --- Regularization parameters ---
         self.L = None # regularization matrix (high diagonal -> high penelization)
         self.lambda_reg = None
-        
+
+        # location of magnetic probes used for projection
+        self.bprobe_pos = None
         # --- debugging attributes ---
         self.A = None
         self.b_vector = None
@@ -45,6 +47,10 @@ class PlasmaModel:
 
         self.vac_flux = None
         self.vac_bprobe = None
+
+        self.vac_tangent = None
+        self.vac_normal = None
+
 
     def set_basis(self, pressure_basis: list, toroidal_basis: list) -> None:
         """
@@ -248,6 +254,12 @@ class PlasmaModel:
 
         return B
     
+    def _tangential_projection(self, g_br, g_bz, theta):
+        return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
+
+    def _normal_projection(self, g_br, g_bz, theta):
+        return (-g_br * np.sin(theta)) - (g_bz * np.cos(theta))
+
     def _build_A(self,w_total, flux_measured, bprobe_measured, G_flux, G_bprobe, dA, bases):
         A_matrix = np.zeros((len(w_total), self.num_basis))
         
