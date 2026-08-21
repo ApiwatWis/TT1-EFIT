@@ -221,20 +221,25 @@ class PlasmaModel:
 
         return beta_poloidal
 
-    def _setup_weights(self, flux_measured, tangent_measured, noise_flux, noise_bprobe, noise_Ip):
+    def _setup_weights(self, 
+            flux_measured, tangent_measured, normal_measured, 
+            noise_flux, noise_tangent, noise_normal, noise_Ip
+            ):
         """
         Helper functions to setup total weights in parameters optimizaiton
         """
         # 1. Setup Weights (1 / sigma)
 
         assert noise_flux.shape == flux_measured.shape, 'Unmatching shape between noise)flux and flux_measured'
-        assert noise_bprobe.shape == tangent_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
+        assert noise_tangent.shape == tangent_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
+        assert noise_normal.shape == normal_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
         assert isinstance(noise_Ip, float) or isinstance(noise_Ip, int), 'Ip must be float'
 
         w_flux = np.ones(len(flux_measured)) / noise_flux
-        w_bprobe = np.ones(len(tangent_measured)) / noise_bprobe
+        w_tangent = np.ones(len(tangent_measured)) / noise_tangent
+        w_normal = np.ones(len(normal_measured)) / noise_normal
         w_Ip = np.array([1.0 / noise_Ip])
-        w_total = np.concatenate([w_flux, w_bprobe, w_Ip])
+        w_total = np.concatenate([w_flux, w_tangent, w_normal, w_Ip])
         
         return w_total
 
@@ -317,7 +322,7 @@ class PlasmaModel:
                                       flux_measured, tangent_measured, 
                                       vac_flux, vac_tangent, 
                                       G_flux, G_bprobe, 
-                                      noise_flux=1.0, noise_bprobe=1.0, noise_Ip=1.0, 
+                                      noise_flux=1.0, noise_tangent=1.0, noise_Ip=1.0, 
                                       ):
         """
         Optimizes the free profile parameters using weighted least-squares with
@@ -333,7 +338,7 @@ class PlasmaModel:
         :param G_flux: 3D array of Green's functions for the flux loops
         :param G_bprobe: 3D array of Green's functions for the B-probes
         :param noise_flux: Estimated uncertainty for flux loops [Webers]
-        :param noise_bprobe: Estimated uncertainty for B-probes [Tesla]
+        :param noise_tangent: Estimated uncertainty for B-probes [Tesla]
         :param noise_Ip: Estimated uncertainty for total plasma current [Amperes]
         :return: Dictionary containing the optimized basis-function coefficients.
         """
@@ -344,7 +349,7 @@ class PlasmaModel:
 
         w_total = self._setup_weights(
             flux_measured, tangent_measured,
-            noise_flux, noise_bprobe, noise_Ip
+            noise_flux, noise_tangent, noise_Ip
         )
         self.w_total = w_total
         
