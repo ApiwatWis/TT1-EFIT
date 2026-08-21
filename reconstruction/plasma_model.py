@@ -230,7 +230,7 @@ class PlasmaModel:
         """
         # 1. Setup Weights (1 / sigma)
 
-        assert noise_flux.shape == flux_measured.shape, 'Unmatching shape between noise)flux and flux_measured'
+        assert noise_flux.shape == flux_measured.shape, 'Unmatching shape between noise flux and flux_measured'
         assert noise_tangent.shape == tangent_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
         assert noise_normal.shape == normal_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
         assert isinstance(noise_Ip, float) or isinstance(noise_Ip, int), 'Ip must be float'
@@ -318,12 +318,13 @@ class PlasmaModel:
 
         return b_vector
 
-    def optimize_parameters(self, grid, psi_n, exp_Ip, 
-                                      flux_measured, tangent_measured, 
-                                      vac_flux, vac_tangent, 
-                                      G_flux, G_bprobe, 
-                                      noise_flux=1.0, noise_tangent=1.0, noise_Ip=1.0, 
-                                      ):
+    def optimize_parameters(self, 
+        grid, psi_n, exp_Ip, 
+        flux_measured, tangent_measured, normal_measured,
+        vac_flux, vac_tangent, vac_normal,
+        G_flux, G_bprobe, 
+        noise_flux=1.0, noise_tangent=1.0, noise_normal=1.0, noise_Ip=1.0, 
+        ):
         """
         Optimizes the free profile parameters using weighted least-squares with
         optional Tikhonov (ridge) regularization.
@@ -348,8 +349,8 @@ class PlasmaModel:
         # 1. Setup Weights (1 / sigma)
 
         w_total = self._setup_weights(
-            flux_measured, tangent_measured,
-            noise_flux, noise_tangent, noise_Ip
+            flux_measured, tangent_measured,normal_measured,
+            noise_flux, noise_tangent, noise_normal, noise_Ip
         )
         self.w_total = w_total
         
@@ -360,13 +361,16 @@ class PlasmaModel:
         # 3. Build the Response Matrix (A)
         dA = grid.dr * grid.dz
         A_matrix = self._build_A(
-            w_total, flux_measured, tangent_measured, 
+            w_total, flux_measured, tangent_measured,
             G_flux, G_bprobe, dA, bases
             )
         self.A = A_matrix
             
         # 4. Prepare the Measurement Vector (b) -> Plasma signal only
-        b_vector = self._subtract_vacuum_signal(flux_measured, tangent_measured, exp_Ip, vac_flux, vac_tangent)
+        b_vector = self._subtract_vacuum_signal(
+            flux_measured, tangent_measured, normal_measured, exp_Ip, 
+            vac_flux, vac_tangent, vac_normal
+            )
         self.b_vector = b_vector
         
         # 5. Apply Weights and Solve using SVD
