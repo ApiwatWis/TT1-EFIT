@@ -67,7 +67,7 @@ for shot_num in shot_lst:
     discharge_begin, discharge_end = solver.tt1.get_discharge_time()
     time = np.linspace(0, discharge_begin, 20)
 
-    (sigma_flux, sigma_bprobe, sigma_Ip), *_ = calc_sigma(time, solver)
+    (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip), *_ = calc_sigma(time, solver)
 
     # region print weights
     # Flux loops: flux_loops[0] ... flux_loops[4]
@@ -76,8 +76,11 @@ for shot_num in shot_lst:
 
 
     # Magnetic probes: GBP1T ... GBP12T
-    for i, sigma in enumerate(sigma_bprobe, start=1):
+    for i, sigma in enumerate(sigma_tangent, start=1):
         print_sigma_weight(f"GBP{i}T", sigma)
+
+    for i, sigma in enumerate(sigma_normal, start=1):
+            print_sigma_weight(f"GBP{i}N", sigma)
 
 
     # Rogowski coil
@@ -86,13 +89,13 @@ for shot_num in shot_lst:
     # create bar plot
     labels = (
         [f"flux_loops{i}" for i in range(len(sigma_flux))]
-        + [f"GBP{i}T" for i in range(1, len(sigma_bprobe) + 1)]
+        + [f"GBP{i}T" for i in range(1, len(sigma_tangent) + 1)]
         + ['Ip']
     )
 
     values = np.concatenate([
         np.asarray(1/sigma_flux),
-        np.asarray(1/sigma_bprobe),
+        np.asarray(1/sigma_tangent),
         np.asarray([1/sigma_Ip])
     ])
 
@@ -115,7 +118,8 @@ for shot_num in shot_lst:
     # endregion
 
     solver.noise_flux = lambda exp_flux: sigma_flux
-    solver.noise_bprobe = lambda exp_bprobe: sigma_bprobe
+    solver.noise_tangent = lambda exp_bprobe: sigma_tangent
+    solver.noise_normal = lambda exp_bprobe: sigma_normal
 
     # TODO: include Ip to optimization
     solver.noise_Ip = lambda exp_Ip: sigma_Ip * np.inf

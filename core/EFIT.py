@@ -129,7 +129,14 @@ class EFIT:
             else np.ones_like(np.asarray(exp_flux))
         )
 
-        self.noise_bprobe = lambda exp_bprobe: (
+        self.noise_tangent = lambda exp_bprobe: (
+            np.ones_like(np.asarray(exp_bprobe))
+            * 10**round(np.log10(np.max(np.abs(exp_bprobe))))
+            if np.asarray(exp_bprobe).size
+            else np.ones_like(np.asarray(exp_bprobe))
+        )
+
+        self.noise_normal = lambda exp_bprobe: (
             np.ones_like(np.asarray(exp_bprobe))
             * 10**round(np.log10(np.max(np.abs(exp_bprobe))))
             if np.asarray(exp_bprobe).size
@@ -153,6 +160,7 @@ class EFIT:
         ### Derived parametes ###
         self.flux_pos =  self._extract_flux_loop_pos(self.flux_loop_indices)
         self.bprobe_pos = self._extract_bprobe_pos(self.probe_indices)
+        self.plasma.bprobe_pos = self.bprobe_pos
 
         ### Further parameters to be assigned during execution ###
         self.snapshot: dict = None
@@ -430,11 +438,11 @@ class EFIT:
         Calculate Green matrix of specified magnetic probes
         """
         self.G_bprobe = np.zeros((len(self.bprobe_pos), self.grid.nr, self.grid.nz))
-        for k, (R_d, z_d, theta) in enumerate(self.bprobe_pos):
+        for k, (R_d, z_d, _) in enumerate(self.bprobe_pos):
             for i_grid in range(self.grid.nr):
                 for j_grid in range(self.grid.nz):
                     g_br, g_bz = self.gm.b_field_green(self.grid.r_1d[i_grid], self.grid.z_1d[j_grid], R_d, z_d)
-                    self.G_bprobe[k, i_grid, j_grid] = (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
+                    self.G_bprobe[k, i_grid, j_grid] = [g_br, g_bz]
         return self.G_bprobe
 
     ### Plasma density profile J ###
@@ -492,7 +500,7 @@ class EFIT:
             ((exp_flux - self.vac_loops) - cal_flux)**2/self.noise_flux(exp_flux)**2
         )
         loss_bprobe = np.sum(
-            ((exp_bprobe - self.vac_tangent) - cal_bprobe)**2/self.noise_bprobe(exp_bprobe)**2
+            ((exp_bprobe - self.vac_tangent) - cal_bprobe)**2/self.noise_tangent(exp_bprobe)**2
         )
         loss_Ip = (exp_Ip - cal_Ip)**2/self.noise_Ip(exp_Ip)**2
 
@@ -566,7 +574,7 @@ class EFIT:
                 exp_flux, exp_bprobe, 
                 self.vac_loops, self.vac_tangent, 
                 self.G_flux, self.G_bprobe,
-                noise_flux=self.noise_flux(exp_flux), noise_bprobe=self.noise_bprobe(exp_bprobe), noise_Ip=self.noise_Ip(exp_Ip),
+                noise_flux=self.noise_flux(exp_flux), noise_tangent=self.noise_tangent(exp_bprobe), noise_Ip=self.noise_Ip(exp_Ip),
             )
 
 
