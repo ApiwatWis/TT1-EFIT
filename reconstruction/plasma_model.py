@@ -291,6 +291,7 @@ class PlasmaModel:
 
             for i in range(len(tangent_measured)):
                 _projection_helper(i, self._normal_projection)
+                row_idx += 1
             # Total plasma current constraint
             A_matrix[row_idx, j] = np.sum(basis * dA)
         
