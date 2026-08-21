@@ -129,18 +129,18 @@ class EFIT:
             else np.ones_like(np.asarray(exp_flux))
         )
 
-        self.noise_tangent = lambda exp_bprobe: (
-            np.ones_like(np.asarray(exp_bprobe))
-            * 10**round(np.log10(np.max(np.abs(exp_bprobe))))
-            if np.asarray(exp_bprobe).size
-            else np.ones_like(np.asarray(exp_bprobe))
+        self.noise_tangent = lambda exp_tangent: (
+            np.ones_like(np.asarray(exp_tangent))
+            * 10**round(np.log10(np.max(np.abs(exp_tangent))))
+            if np.asarray(exp_tangent).size
+            else np.ones_like(np.asarray(exp_tangent))
         )
 
-        self.noise_normal = lambda exp_bprobe: (
-            np.ones_like(np.asarray(exp_bprobe))
-            * 10**round(np.log10(np.max(np.abs(exp_bprobe))))
-            if np.asarray(exp_bprobe).size
-            else np.ones_like(np.asarray(exp_bprobe))
+        self.noise_normal = lambda exp_tangent: (
+            np.ones_like(np.asarray(exp_tangent))
+            * 10**round(np.log10(np.max(np.abs(exp_tangent))))
+            if np.asarray(exp_tangent).size
+            else np.ones_like(np.asarray(exp_tangent))
         )
 
         self.noise_Ip = lambda exp_Ip: (
@@ -439,12 +439,12 @@ class EFIT:
         """
         Calculate Green matrix of specified magnetic probes
         """
-        self.G_bprobe = np.zeros((len(self.bprobe_pos), self.grid.nr, self.grid.nz))
+        self.G_bprobe = np.zeros((len(self.bprobe_pos), self.grid.nr, self.grid.nz,2))
         for k, (R_d, z_d, _) in enumerate(self.bprobe_pos):
             for i_grid in range(self.grid.nr):
                 for j_grid in range(self.grid.nz):
                     g_br, g_bz = self.gm.b_field_green(self.grid.r_1d[i_grid], self.grid.z_1d[j_grid], R_d, z_d)
-                    self.G_bprobe[k, i_grid, j_grid] = [g_br, g_bz]
+                    self.G_bprobe[k, i_grid, j_grid, :] = [g_br, g_bz]
         return self.G_bprobe
 
     ### Plasma density profile J ###
@@ -553,7 +553,8 @@ class EFIT:
 
         # --- extract experimental data ---
         exp_flux = np.array(self.snapshot["flux_loops"])[self.flux_loop_indices]
-        exp_bprobe = np.array(self.snapshot["b_tangential"])[self.probe_indices]
+        exp_tangent = np.array(self.snapshot["b_tangential"])[self.probe_indices]
+        exp_normal = np.array(self.snapshot["b_normal"])[self.probe_indices]
         exp_Ip = self.snapshot["Ip"][0]
 
         # --- Picard Optimization ---
@@ -571,17 +572,21 @@ class EFIT:
         self.psi_init_plasma = psi_plasma
 
         for iteration in range(self.max_iterations):
-            psi_tota_n, psi_axis, psi_edge = self._normalize_flux()
+            psi_total_n, psi_axis, psi_edge = self._normalize_flux()
 
             # Optimize plasma parameters (alpha, beta) to minimize the combined error
             # using weighted SVD
 
             params = self.plasma.optimize_parameters(
-                self.grid, psi_tota_n, exp_Ip, 
-                exp_flux, exp_bprobe, 
-                self.vac_loops, self.vac_tangent, 
+                self.grid, psi_total_n, 
+                # --- experimental values ---
+                exp_Ip, exp_flux, exp_tangent, exp_normal,
+                self.vac_loops, self.vac_tangent, self.vac_normal,
+                # --- green matrices ---
                 self.G_flux, self.G_bprobe,
-                noise_flux=self.noise_flux(exp_flux), noise_tangent=self.noise_tangent(exp_bprobe), noise_Ip=self.noise_Ip(exp_Ip),
+                # --- noise values ----
+                noise_flux=self.noise_flux(exp_flux), noise_tangent=self.noise_tangent(exp_tangent), 
+                noise_normal=self.noise_normal(exp_normal), noise_Ip=self.noise_Ip(exp_Ip),
             )
 
 
@@ -589,10 +594,10 @@ class EFIT:
             opt_beta = [params[f'beta{i+1}'] for i in range(self.plasma.num_toroidal_basis)]
 
             # calculate residual
-            res = self._cal_loss(exp_flux, exp_bprobe, exp_Ip, np.array(opt_alpha + opt_beta))
+            res = self._cal_loss(exp_flux, exp_tangent, exp_normal, exp_Ip, np.array(opt_alpha + opt_beta))
 
             J_phi_new = self.plasma.calc_current_density(
-                self.grid.R, psi_tota_n, params
+                self.grid.R, psi_total_n, params
             )
 
             psi_plasma_new = self.plasma.calc_plasma_flux(self.grid, J_phi_new, self.G_plasma_matrix)

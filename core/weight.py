@@ -22,8 +22,8 @@ num_diagnostics = 30 # 5 flux loops + 12 GBPT + 1 IP
 def _sim_signal(solver:EFIT):
 
     flux_loop_sim = solver._cal_vacuum_flux_at_loop()
-    tangent_sim = solver._cal_bprboe(projection='GBPT')
-    normal_sim = solver._cal_bprboe(projection='GBPN')
+    tangent_sim = solver._cal_vac_b(projection='GBPT')
+    normal_sim = solver._cal_vac_b(projection='GBPN')
     Ip_sim = np.array([0.0]) # pre-discharge should have no Ip
 
     return np.concatenate((flux_loop_sim, tangent_sim, normal_sim, Ip_sim))
