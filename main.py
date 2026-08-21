@@ -47,7 +47,7 @@ def save_shot_to_hdf5(filename, shot_num, macro_quant):
             )
             
 # shot_lst = (list(range(4380,4385+1)) + list(range(4389,4394+1)))
-shot_lst = [4398]
+shot_lst = [1641]
 run_num = 1003
 for shot_num in shot_lst:
     save_path = os.path.join('result', str(shot_num))
@@ -90,12 +90,14 @@ for shot_num in shot_lst:
     labels = (
         [f"flux_loops{i}" for i in range(len(sigma_flux))]
         + [f"GBP{i}T" for i in range(1, len(sigma_tangent) + 1)]
+        + [f"GBP{i}N" for i in range(1, len(sigma_tangent) + 1)]
         + ['Ip']
     )
 
     values = np.concatenate([
         np.asarray(1/sigma_flux),
         np.asarray(1/sigma_tangent),
+        np.asarray(1/sigma_normal),
         np.asarray([1/sigma_Ip])
     ])
 
