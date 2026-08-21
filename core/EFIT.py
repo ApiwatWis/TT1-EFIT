@@ -187,7 +187,20 @@ class EFIT:
 
         # magnetic probes
         self.G_bprobe: np.ndarray = None
-        self.vac_bprobe: np.ndarray = None
+        self.vac_tangent: np.ndarray = None
+        self.vac_normal: np.ndarray = None
+
+        # magnetic probes calibration coeffs for It
+        self._calibration_tangent = np.array([
+            1.30033E-07, 2.69785E-06, 4.59026E-06, 7.44631E-06, 7.72376E-06, -2.39202E-06, 
+            -6.88199E-07, -5.59296E-06, -6.88533E-06, -7.66234E-06, 2.92252E-05, 1.2445E-05
+        ])
+
+
+        self._calibration_normal = np.array([
+            1.123733E-05, 1.122931E-05, 1.210495E-05, 1.145349E-05,-8.446227E-06, -5.782364E-07,
+            -2.774353E-06, 2.727578E-06, 1.008613E-05, 1.246334E-05, -1.864062E-06, -1.498169E-06
+        ])
 
         # current density
         self.J_phi_scaled: np.ndarray = None
@@ -243,8 +256,10 @@ class EFIT:
             self.snapshot = self.load_snapshot(new_time)
             self.psi_coils = self.cal_vacuum_flux_on_grid()
             self.vac_loops = self._cal_vacuum_flux_at_loop()
-            self.vac_bprobe = self._cal_bprboe()
+            self.vac_tangent = self._cal_bprboe(projection='GBPT')
+            self.vac_normal = self._cal_bprboe(projection='GBPN')
 
+        # TODO: Remove
         if new_current_density is not None and new_current_density != self.default_plasma_current_density_profile:
             self.plasma_current_density_profile = new_current_density
             self.J_phi_scaled = self.initialize_scaled_J()
@@ -259,7 +274,7 @@ class EFIT:
             self.probe_indices = new_probe_indices
             self.bprobe_pos = self._extract_bprobe_pos(self.probe_indices)
             self.G_bprobe = self._cal_G_bprobe()
-            self.vac_bprobe = self._cal_bprboe()
+            self.vac_tangent = self._cal_bprboe()
 
         return
 
@@ -389,21 +404,17 @@ class EFIT:
         """
         Calculate vacuum magnetic field at each magnetic probes
         """
-        if projection == 'GBPT':
+        if projection.upper() == 'GBPT':
             projection_function = self._tangential_projection
-            calibration_coeff = np.array([
-                1.30033E-07, 2.69785E-06, 4.59026E-06, 7.44631E-06, 7.72376E-06, -2.39202E-06, 
-                -6.88199E-07, -5.59296E-06, -6.88533E-06, -7.66234E-06, 2.92252E-05, 1.2445E-05
-            ])
+            calibration_coeff = self._calibration_tangent
 
-        elif projection == 'GBPN':
+        elif projection.upper() == 'GBPN':
             projection_function = self._normal_projection
-            calibration_coeff = np.array([
-                1.123733E-05, 1.122931E-05, 1.210495E-05, 1.145349E-05,-8.446227E-06, -5.782364E-07,
-                -2.774353E-06, 2.727578E-06, 1.008613E-05, 1.246334E-05, -1.864062E-06, -1.498169E-06
-            ])
+            calibration_coeff = self._calibration_normal
 
-        self.vac_bprobe = np.zeros(len(self.bprobe_pos))
+        else: raise ValueError('Unknown projection: Choose GBPT or GBPN')
+
+        self.vac_tangent = np.zeros(len(self.bprobe_pos))
         for k, (R_d, z_d, theta) in enumerate(self.bprobe_pos):
             for pf_i, coil in enumerate(self.tt1.pf_active.coil):
                 I_s = self.snapshot['pf_currents'][pf_i]
@@ -411,14 +422,14 @@ class EFIT:
                 for elem in coil.element:
                     g_br, g_bz = self.gm.b_field_green(elem.r, elem.z, R_d, z_d)
                     b_proj = projection_function(g_br, g_bz, theta)
-                    self.vac_bprobe[k] += b_proj * I_s * turns
+                    self.vac_tangent[k] += b_proj * I_s * turns
         
         # add effects of toroidal field coil
 
         #calibration coefficients of GBP1T to GBP12T for toroidal field current
-        self.vac_bprobe += calibration_coeff[self.probe_indices] * self.snapshot["It"]
+        self.vac_tangent += calibration_coeff[self.probe_indices] * self.snapshot["It"]
 
-        return self.vac_bprobe
+        return self.vac_tangent
 
     def _cal_G_bprobe(self):
         """
@@ -487,7 +498,7 @@ class EFIT:
             ((exp_flux - self.vac_loops) - cal_flux)**2/self.noise_flux(exp_flux)**2
         )
         loss_bprobe = np.sum(
-            ((exp_bprobe - self.vac_bprobe) - cal_bprobe)**2/self.noise_bprobe(exp_bprobe)**2
+            ((exp_bprobe - self.vac_tangent) - cal_bprobe)**2/self.noise_bprobe(exp_bprobe)**2
         )
         loss_Ip = (exp_Ip - cal_Ip)**2/self.noise_Ip(exp_Ip)**2
 
@@ -526,7 +537,7 @@ class EFIT:
         if self.vac_loops is None: self.vac_loops = self._cal_vacuum_flux_at_loop()
         if self.G_flux is None: self.G_flux = self._cal_G_flux()
         if self.G_bprobe is None: self.G_bprobe = self._cal_G_bprobe()
-        if self.vac_bprobe is None: self.vac_bprobe = self._cal_bprboe()
+        if self.vac_tangent is None: self.vac_tangent = self._cal_bprboe()
 
         if self.J_phi_scaled_init is None:
             self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
@@ -559,7 +570,7 @@ class EFIT:
             params = self.plasma.optimize_parameters(
                 self.grid, psi_tota_n, exp_Ip, 
                 exp_flux, exp_bprobe, 
-                self.vac_loops, self.vac_bprobe, 
+                self.vac_loops, self.vac_tangent, 
                 self.G_flux, self.G_bprobe,
                 noise_flux=self.noise_flux(exp_flux), noise_bprobe=self.noise_bprobe(exp_bprobe), noise_Ip=self.noise_Ip(exp_Ip),
             )
