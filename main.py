@@ -47,7 +47,7 @@ def save_shot_to_hdf5(filename, shot_num, macro_quant):
             )
             
 # shot_lst = (list(range(4380,4385+1)) + list(range(4389,4394+1)))
-shot_lst = [1641, 1643]
+shot_lst = [4398]
 run_num = 1003
 for shot_num in shot_lst:
     save_path = os.path.join('result', str(shot_num))
@@ -371,7 +371,7 @@ for shot_num in shot_lst:
 
     # region --- save as h5py ---
     save_shot_to_hdf5(
-        "experiment.h5",
+        "result/experiment.h5",
         shot_num,
         macro_quant
     )
