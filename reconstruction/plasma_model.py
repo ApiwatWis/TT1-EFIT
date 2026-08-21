@@ -260,7 +260,22 @@ class PlasmaModel:
     def _normal_projection(self, g_br, g_bz, theta):
         return (-g_br * np.sin(theta)) - (g_bz * np.cos(theta))
 
-    def _build_A(self,w_total, flux_measured, bprobe_measured, G_flux, G_bprobe, dA, bases):
+    def _build_A(self,
+                w_total,
+                flux_measured, bprobe_measured, 
+                G_flux, G_bprobe, 
+                dA, bases
+        ):
+        
+        def _projection_helper(probe_index, projection_function):
+            theta = self.bprobe_pos[probe_index][-1]
+            A_matrix[row_idx, j] = np.sum(
+                projection_function(G_bprobe[probe_index][...,0], G_bprobe[probe_index][...,1], theta)
+                * basis * dA
+            )
+
+            return
+
         A_matrix = np.zeros((len(w_total), self.num_basis))
         
         for j, basis in enumerate(bases):
@@ -271,8 +286,11 @@ class PlasmaModel:
                 row_idx += 1
             # B-probe responses
             for i in range(len(bprobe_measured)):
-                A_matrix[row_idx, j] = np.sum(G_bprobe[i] * basis * dA)
+                _projection_helper(i, self._tangential_projection)
                 row_idx += 1
+
+            for i in range(len(bprobe_measured)):
+                _projection_helper(i, self._normal_projection)
             # Total plasma current constraint
             A_matrix[row_idx, j] = np.sum(basis * dA)
         
