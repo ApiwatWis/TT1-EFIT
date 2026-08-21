@@ -46,7 +46,7 @@ class PlasmaModel:
         self.b_weighted = None
 
         self.vac_flux = None
-        self.vac_bprobe = None
+        self.vac_tangent = None
 
         self.vac_tangent = None
         self.vac_normal = None
@@ -221,18 +221,18 @@ class PlasmaModel:
 
         return beta_poloidal
 
-    def _setup_weights(self, flux_measured, bprobe_measured, noise_flux, noise_bprobe, noise_Ip):
+    def _setup_weights(self, flux_measured, tangent_measured, noise_flux, noise_bprobe, noise_Ip):
         """
         Helper functions to setup total weights in parameters optimizaiton
         """
         # 1. Setup Weights (1 / sigma)
 
         assert noise_flux.shape == flux_measured.shape, 'Unmatching shape between noise)flux and flux_measured'
-        assert noise_bprobe.shape == bprobe_measured.shape, 'Unmatching shape between noise _bprobe and bprobe_measured'
+        assert noise_bprobe.shape == tangent_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
         assert isinstance(noise_Ip, float) or isinstance(noise_Ip, int), 'Ip must be float'
 
         w_flux = np.ones(len(flux_measured)) / noise_flux
-        w_bprobe = np.ones(len(bprobe_measured)) / noise_bprobe
+        w_bprobe = np.ones(len(tangent_measured)) / noise_bprobe
         w_Ip = np.array([1.0 / noise_Ip])
         w_total = np.concatenate([w_flux, w_bprobe, w_Ip])
         
@@ -254,7 +254,7 @@ class PlasmaModel:
 
         return B
     
-    def _tangential_projection(self, g_br, g_bz, theta):
+    def _tangent_projection(self, g_br, g_bz, theta):
         return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
 
     def _normal_projection(self, g_br, g_bz, theta):
@@ -262,7 +262,7 @@ class PlasmaModel:
 
     def _build_A(self,
                 w_total,
-                flux_measured, bprobe_measured, 
+                flux_measured, tangent_measured, 
                 G_flux, G_bprobe, 
                 dA, bases
         ):
@@ -285,30 +285,36 @@ class PlasmaModel:
                 A_matrix[row_idx, j] = np.sum(G_flux[i] * basis * dA)
                 row_idx += 1
             # B-probe responses
-            for i in range(len(bprobe_measured)):
-                _projection_helper(i, self._tangential_projection)
+            for i in range(len(tangent_measured)):
+                _projection_helper(i, self._tangent_projection)
                 row_idx += 1
 
-            for i in range(len(bprobe_measured)):
+            for i in range(len(tangent_measured)):
                 _projection_helper(i, self._normal_projection)
             # Total plasma current constraint
             A_matrix[row_idx, j] = np.sum(basis * dA)
         
         return A_matrix
 
-    def _subtract_vacuum_signal(self, flux_measured, bprobe_measured, exp_Ip, vac_flux, vac_bprobe):
-        b_flux = -1 * np.array(flux_measured) - np.array(vac_flux) # psi = -poloidal_flux / 2pi
-        b_bprobe = np.array(bprobe_measured) - np.array(vac_bprobe)
-        b_Ip = np.array([exp_Ip])
-        b_vector = np.concatenate([b_flux, b_bprobe, b_Ip])
+    def _subtract_vacuum_signal(self, 
+            flux_measured, tangent_measured, normal_measured, exp_Ip,
+            vac_flux, vac_tangent, vac_normal
+            ):
 
-        self.vac_flux, self.vac_bprobe = vac_flux, vac_bprobe
+        # BUG: should -1 be multiplied to everything?
+        b_flux = -1 * np.array(flux_measured) - np.array(vac_flux) # psi = -poloidal_flux / 2pi
+        b_tangent = np.array(tangent_measured) - np.array(vac_tangent)
+        b_normal = np.array(normal_measured) - np.array(vac_normal)
+        b_Ip = np.array([exp_Ip])
+        b_vector = np.concatenate([b_flux, b_tangent, b_normal, b_Ip])
+
+        self.vac_flux, self.vac_tangent, self.vac_normal = vac_flux, vac_tangent, vac_tangent
 
         return b_vector
 
     def optimize_parameters(self, grid, psi_n, exp_Ip, 
-                                      flux_measured, bprobe_measured, 
-                                      vac_flux, vac_bprobe, 
+                                      flux_measured, tangent_measured, 
+                                      vac_flux, vac_tangent, 
                                       G_flux, G_bprobe, 
                                       noise_flux=1.0, noise_bprobe=1.0, noise_Ip=1.0, 
                                       ):
@@ -320,9 +326,9 @@ class PlasmaModel:
         :param psi_n: 2D array of the current iteration's normalized flux
         :param exp_Ip: Total measured plasma current [Amperes]
         :param flux_measured: List/Array of experimental flux loop measurements
-        :param bprobe_measured: List/Array of experimental B-probe measurements
+        :param tangent_measured: List/Array of experimental B-probe measurements
         :param vac_flux: Array of vacuum flux at the flux loops
-        :param vac_bprobe: Array of vacuum magnetic field at the B-probes
+        :param vac_tangent: Array of vacuum magnetic field at the B-probes
         :param G_flux: 3D array of Green's functions for the flux loops
         :param G_bprobe: 3D array of Green's functions for the B-probes
         :param noise_flux: Estimated uncertainty for flux loops [Webers]
@@ -336,7 +342,7 @@ class PlasmaModel:
         # 1. Setup Weights (1 / sigma)
 
         w_total = self._setup_weights(
-            flux_measured, bprobe_measured,
+            flux_measured, tangent_measured,
             noise_flux, noise_bprobe, noise_Ip
         )
         self.w_total = w_total
@@ -348,13 +354,13 @@ class PlasmaModel:
         # 3. Build the Response Matrix (A)
         dA = grid.dr * grid.dz
         A_matrix = self._build_A(
-            w_total, flux_measured, bprobe_measured, 
+            w_total, flux_measured, tangent_measured, 
             G_flux, G_bprobe, dA, bases
             )
         self.A = A_matrix
             
         # 4. Prepare the Measurement Vector (b) -> Plasma signal only
-        b_vector = self._subtract_vacuum_signal(flux_measured, bprobe_measured, exp_Ip, vac_flux, vac_bprobe)
+        b_vector = self._subtract_vacuum_signal(flux_measured, tangent_measured, exp_Ip, vac_flux, vac_tangent)
         self.b_vector = b_vector
         
         # 5. Apply Weights and Solve using SVD

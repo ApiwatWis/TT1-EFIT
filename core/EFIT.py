@@ -399,7 +399,7 @@ class EFIT:
         Calculate vacuum magnetic field at each magnetic probes
         """
         if projection.upper() == 'GBPT':
-            projection_function = self.plasma._tangential_projection
+            projection_function = self.plasma._tangent_projection
             calibration_coeff = self._calibration_tangent
 
         elif projection.upper() == 'GBPN':
