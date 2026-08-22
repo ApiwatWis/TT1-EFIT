@@ -67,7 +67,8 @@ for shot_num in shot_lst:
     discharge_begin, discharge_end = solver.tt1.get_discharge_time()
     time = np.linspace(0, discharge_begin, 20)
 
-    (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip), *_ = calc_sigma(time, solver)
+    (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip), *_ = calc_sigma(time, solver, save_dir=save_path)
+    solver.tt1.plot_active_coils().savefig(os.path.join(save_path, 'active_coils'))
 
     # region print weights
     # Flux loops: flux_loops[0] ... flux_loops[4]
@@ -111,7 +112,7 @@ for shot_num in shot_lst:
 
     ax.set_ylabel(r"$1/\sigma$")
     ax.set_xlabel("Diagnostic")
-    ax.set_title("Diagnostics Weights")
+    ax.set_title(f"Diagnostics Weights {shot_num=}")
     ax.tick_params(axis="x", rotation=45)
 
     plt.tight_layout()
@@ -121,7 +122,7 @@ for shot_num in shot_lst:
 
     solver.noise_flux = lambda exp_flux: sigma_flux
     solver.noise_tangent = lambda exp_bprobe: sigma_tangent
-    solver.noise_normal = lambda exp_bprobe: sigma_normal
+    solver.noise_normal = lambda exp_bprobe: np.ones(12) * np.inf
 
     # TODO: include Ip to optimization
     solver.noise_Ip = lambda exp_Ip: sigma_Ip * np.inf
@@ -469,7 +470,7 @@ for shot_num in shot_lst:
 
         for i, ax in enumerate(ax_flux):
             ax.plot(meas_signal_df['time'], meas_signal_df[f'flux_loops{i}'],label="measured", color="red", linestyle="--")
-            ax.autoscale(enable=True, axis="y")
+            ax.set_ylim(-0.1,0)
             ax.legend()
 
         fig_flux.suptitle(f"Comparison of optimized poloidal flux and measured (shot {shot_num})")
@@ -480,7 +481,7 @@ for shot_num in shot_lst:
 
         for i, ax in enumerate(ax_bprobe.flatten()):
             ax.plot(meas_signal_df['time'], meas_signal_df[f'GBP{i+1}T'], label="measured", color="red", linestyle="--")
-            ax.autoscale(enable=True, axis="y")
+            ax.set_ylim(-0.1,0.1)
             ax.legend(loc="lower right")
 
         fig_bprobe.suptitle(
@@ -490,12 +491,12 @@ for shot_num in shot_lst:
         plt.tight_layout()
         plt.savefig(os.path.join(save_path, 'gbpt.png'))
 
-        # --- GBPT signal plot ---
+        # --- GBPN signal plot ---
         fig_bprobe, ax_bprobe = plot_bprobe(df_sim=opt_signal_df, label="optimized signal", projection='GBPN')
 
         for i, ax in enumerate(ax_bprobe.flatten()):
             ax.plot(meas_signal_df['time'], meas_signal_df[f'GBP{i+1}N'], label="measured", color="red", linestyle="--")
-            ax.autoscale(enable=True, axis="y")
+            ax.set_ylim(-0.1,0.1)
             ax.legend(loc="lower right")
 
         fig_bprobe.suptitle(

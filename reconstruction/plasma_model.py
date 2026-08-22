@@ -263,7 +263,7 @@ class PlasmaModel:
         return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
 
     def _normal_projection(self, g_br, g_bz, theta):
-        return (+g_br * np.sin(theta)) + (g_bz * np.cos(theta))
+        return ((-g_br * np.sin(theta)) - (g_bz * np.cos(theta)))*-1
 
     def _build_A(self,
                 w_total,

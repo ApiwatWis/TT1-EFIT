@@ -203,9 +203,8 @@ class EFIT:
             -6.88199E-07, -5.59296E-06, -6.88533E-06, -7.66234E-06, 2.92252E-05, 1.2445E-05
         ])
 
-
         self._calibration_normal = np.array([
-            1.123733E-05, 1.122931E-05, 1.210495E-05, 1.145349E-05,-8.446227E-06, -5.782364E-07,
+            1.123733E-05, 1.122931E-05, 1.210495E-05, 1.145349E-05,8.446227E-06, -5.782364E-07,
             -2.774353E-06, 2.727578E-06, 1.008613E-05, 1.246334E-05, -1.864062E-06, -1.498169E-06
         ])
 
@@ -426,12 +425,7 @@ class EFIT:
                     vac_signal[k] += b_proj * I_s * turns
         
         # add effects of toroidal field coil
-
-        #calibration coefficients of GBP1T to GBP12T for toroidal field current
         vac_signal += calibration_coeff[self.probe_indices] * self.snapshot["It"]
-
-        if projection.upper() == 'GBPT': self.vac_tangent = vac_signal
-        elif projection.upper() == 'GBPN': self.vac_normal = vac_signal
 
         return vac_signal
     

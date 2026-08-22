@@ -3,6 +3,7 @@ This file contain functions use to automatically calculate
 sigma used to weights each diagnostics in Picard Optimization
 """
 import pickle
+import os
 import sys
 from pathlib import Path
 
@@ -62,19 +63,112 @@ def _detrend(x,y):
     coef, *_ = np.linalg.lstsq(A, y, rcond=None)
     return y - A @ coef
 
-def calc_sigma(time_series: np.ndarray, solver:EFIT):
-    residual, sim, exp_data = _calc_residual(time_series, solver)
+def _plot_sim_vs_exp(time_series, sim, exp_data, save_dir=None):
+    """
+    Plot simulated vs experimental signal for every diagnostic channel,
+    grouped by diagnostic type (flux loops, tangential probes, normal
+    probes). Ip is excluded from the plots.
 
+    Flux-loop simulated values are multiplied by -1 before plotting.
+
+    :param time_series: numpy array of time steps in seconds
+    :param sim: (len(time_series), num_diagnostics) simulated signal array
+    :param exp_data: (len(time_series), num_diagnostics) measured signal array
+    :param save_dir: if given, each group's figure is saved to
+        os.path.join(save_dir, f'sim_vs_exp_{group}.png'); otherwise the
+        figures are shown interactively via plt.show()
+    :return: dict of {group_name: Figure}
+    """
+    flux_label = [f'flux_loop{i}' for i in range(5)]
+    tangent_label = [f'GBP{i+1}T' for i in range(12)]
+    normal_label = [f'GBP{i+1}N' for i in range(12)]
+
+    # (group name, channel labels, column slice, subplot grid shape)
+    groups = [
+        ('flux', flux_label, slice(0, 5), (1, 5)),
+        ('tangent', tangent_label, slice(5, 17), (3, 4)),
+        ('normal', normal_label, slice(17, 29), (3, 4)),
+    ]
+
+    figs = {}
+
+    for name, labels, col_slice, (nrows, ncols) in groups:
+        sim_group = sim[:, col_slice].copy()
+        exp_group = exp_data[:, col_slice]
+
+        # Calculated flux-loop signal has opposite sign
+        if name == 'flux':
+            sim_group *= -1
+
+        fig, axs = plt.subplots(
+            nrows, ncols,
+            figsize=(4 * ncols, 3 * nrows),
+            squeeze=False
+        )
+        axs_flat = axs.flatten()
+
+        y_min = min(sim_group.min(), exp_group.min())
+        y_max = max(sim_group.max(), exp_group.max())
+        y_pad = 0.05 * (y_max - y_min) if y_max > y_min else 1.0
+
+        for j, label in enumerate(labels):
+            ax = axs_flat[j]
+
+            ax.plot(
+                time_series,
+                sim_group[:, j],
+                label='sim',
+                color='tab:blue'
+            )
+            ax.plot(
+                time_series,
+                exp_group[:, j],
+                label='exp',
+                color='tab:red',
+                linestyle='--'
+            )
+
+            ax.set_title(label, fontsize=9)
+            ax.tick_params(labelsize=7)
+            ax.set_ylim(y_min - y_pad, y_max + y_pad)
+
+        # Hide unused axes
+        for k in range(len(labels), len(axs_flat)):
+            axs_flat[k].axis('off')
+
+        axs_flat[0].legend(fontsize=8)
+        fig.supxlabel('time [s]')
+        fig.suptitle(f'Sim vs Exp -- {name}')
+        fig.tight_layout()
+
+        if save_dir is not None:
+            fig.savefig(
+                os.path.join(save_dir, f'sim_vs_exp_{name}.png')
+            )
+        else:
+            plt.show()
+
+        figs[name] = fig
+
+    return figs
+ 
+def calc_sigma(time_series: np.ndarray, solver:EFIT, save_dir=None):
+    residual, sim, exp_data = _calc_residual(time_series, solver)
+ 
     sigma = np.empty(num_diagnostics)
     for j in range(num_diagnostics):
         sigma[j] = np.std(_detrend(time_series, residual[:,j]))
-
+ 
+    if save_dir != None:
+        _plot_sim_vs_exp(time_series, sim, exp_data, save_dir=save_dir)
+ 
     # TODO: prevent hard-coding
     sigma_flux = sigma[:5]        # indices 0–4      → 5
     sigma_tangent = sigma[5:17]   # indices 5–16     → 12
     sigma_normal = sigma[17:29]   # indices 17–28    → 12
     sigma_Ip = sigma[29]          # index 29         → 1
     return (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip), sim, exp_data
+ 
 
 
 if __name__ == "__main__":
