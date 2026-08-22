@@ -263,7 +263,7 @@ class PlasmaModel:
         return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
 
     def _normal_projection(self, g_br, g_bz, theta):
-        return (g_br * np.sin(theta)) + (g_bz * np.cos(theta))
+        return (+g_br * np.sin(theta)) + (g_bz * np.cos(theta))
 
     def _build_A(self,
                 w_total,
@@ -312,9 +312,14 @@ class PlasmaModel:
         b_tangent = np.array(tangent_measured) - np.array(vac_tangent)
         b_normal = np.array(normal_measured) - np.array(vac_normal)
         b_Ip = np.array([exp_Ip])
+
+        # NOTE: TT1 installation error => sign flip
+        b_tangent[[-2,-1]] *= -1
+        b_normal[[-2,-1]] *= -1
+
         b_vector = np.concatenate([b_flux, b_tangent, b_normal, b_Ip])
 
-        self.vac_flux, self.vac_tangent, self.vac_normal = vac_flux, vac_tangent, vac_tangent
+        self.vac_flux, self.vac_tangent, self.vac_normal = vac_flux, vac_tangent, vac_normal
 
         return b_vector
 
