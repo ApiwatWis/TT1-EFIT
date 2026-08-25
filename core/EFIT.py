@@ -86,7 +86,6 @@ class EFIT:
         ):
 
         # TT1Machine class storing the experimental data
-        self.tt1: TT1Machine = tt1
         self.tt1: TT1Machine = TT1Machine(shot, run)
 
         # Diagnostics parameters
