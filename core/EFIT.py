@@ -120,7 +120,7 @@ class EFIT:
         # optmization parameters
         self.max_iterations: int = 100
         self.tolerance: float = 1e-3
-        self.mixing_fraction: float = 0.2
+        self.mixing_fraction: float = 0.55
 
         self.noise_flux = lambda exp_flux: (
             np.ones_like(np.asarray(exp_flux))

@@ -23,18 +23,20 @@ class PlasmaModel:
 
         
         self.set_basis(
+
             pressure_basis=[
-            # lambda R_in, psi_in: (R_in / self.mu0) * (1 - psi_in),
-            # lambda R_in, psi_in: (R_in / self.mu0) * (1 - psi_in)**2,
-                ],
+                lambda R_in, psi_in, i=i: R_in * psi_in**i
+                for i in range(1, 4 + 1) # 4th order pressure
+            ],
+
             toroidal_basis=[
-            # lambda R_in, psi_in: 1 / (self.mu0 * R_in) * (1.0 - psi_in),
-            # lambda R_in, psi_in: 1 / (self.mu0 * R_in) * (1.0 - psi_in)**2,
+                lambda R_in, psi_in, i=i: (1.0 / (self.mu0 * R_in)) * psi_in**i
+                for i in range(1, 1 + 1) # 1st order filed function
                 ]
         )
         # --- Regularization parameters ---
-        self.L = None # regularization matrix (high diagonal -> high penelization)
-        self.lambda_reg = None
+        self.L = np.daig(np.ones(self.num_basis)) # regularization matrix (high diagonal -> high penelization)
+        self.lambda_reg = 1e-11
 
         # location of magnetic probes used for projection
         self.bprobe_pos = None
@@ -61,6 +63,8 @@ class PlasmaModel:
 
         self.all_basis = self.pressure_basis + self.toroidal_basis 
         self.num_basis = self.num_pressure_basis + self.num_toroidal_basis
+
+        self.L = np.diag(self.num_basis)
         
         return
 
