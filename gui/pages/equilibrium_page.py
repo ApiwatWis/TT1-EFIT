@@ -12,8 +12,6 @@ class EquilibriumPage(QWidget):
     def set_solver(self, solver):
         self.solver = solver
 
-        self.solver.step_reconstruction(0.340)
-
     def build_ui(self):
 
         layout = QGridLayout(self)
