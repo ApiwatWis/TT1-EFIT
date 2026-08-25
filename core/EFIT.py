@@ -79,14 +79,14 @@ class EFIT:
         
         return bprobe_pos
 
-
     def __init__(
         self, 
-        tt1: TT1Machine,
+        shot, run
         ):
 
         # TT1Machine class storing the experimental data
         self.tt1: TT1Machine = tt1
+        self.tt1: TT1Machine = TT1Machine(shot, run)
 
         # Diagnostics parameters
         self.flux_loop_indices: list[int] | slice = list(range(5))

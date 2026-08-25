@@ -240,7 +240,7 @@ class MainWindow(QMainWindow):
         # -------------------------------------------------
 
         export_button = QPushButton(
-            "Export figures"
+            "Export"
         )
 
         export_button.setObjectName(
