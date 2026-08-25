@@ -3,10 +3,16 @@ from PySide6.QtWidgets import QWidget, QGridLayout, QHBoxLayout, QFrame
 
 class EquilibriumPage(QWidget):
 
-    def __init__(self):
+    def __init__(self, solver):
         super().__init__()
 
         self.build_ui()
+        self.solver = solver
+
+    def set_solver(self, solver):
+        self.solver = solver
+
+        self.solver.step_reconstruction(0.340)
 
     def build_ui(self):
 

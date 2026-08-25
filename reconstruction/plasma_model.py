@@ -35,7 +35,7 @@ class PlasmaModel:
                 ]
         )
         # --- Regularization parameters ---
-        self.L = np.daig(np.ones(self.num_basis)) # regularization matrix (high diagonal -> high penelization)
+        self.L = np.diag(np.ones(self.num_basis)) # regularization matrix (high diagonal -> high penelization)
         self.lambda_reg = 1e-11
 
         # location of magnetic probes used for projection
@@ -64,7 +64,7 @@ class PlasmaModel:
         self.all_basis = self.pressure_basis + self.toroidal_basis 
         self.num_basis = self.num_pressure_basis + self.num_toroidal_basis
 
-        self.L = np.diag(self.num_basis)
+        self.L = np.diag(np.ones(self.num_basis))
         
         return
 

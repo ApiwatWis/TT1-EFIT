@@ -54,9 +54,7 @@ for shot_num in shot_lst:
     os.makedirs(save_path, exist_ok=True)
 
     # region --- instantiate EFIT class ---
-    solver = EFIT(
-        TT1Machine(shot=shot_num, run=run_num)
-    )
+    solver = EFIT(shot_num, run_num)
     
     # setup optimization parameters
     solver.max_iterations = 50

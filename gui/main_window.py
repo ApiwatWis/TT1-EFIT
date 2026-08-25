@@ -11,8 +11,10 @@ from PySide6.QtWidgets import (
 )
 
 from gui.pages.equilibrium_page import EquilibriumPage
+from core.EFIT import EFIT
 
 
+#TODO: add loading bar in case of non-existing G_coils
 class MainWindow(QMainWindow):
 
     def __init__(self):
@@ -21,8 +23,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("TT-1 Equilibrium Reconstruction")
         self.resize(1400, 900)
 
+        self.solver = None
+
         self.build_ui()
         self.apply_style()
+
 
     def build_ui(self):
 
@@ -68,7 +73,9 @@ class MainWindow(QMainWindow):
         )
 
         # Equilibrium page
-        self.page = EquilibriumPage()
+        self.page = EquilibriumPage(
+            solver=self.solver
+        )
 
         content_layout.addWidget(
             self.page,
@@ -166,6 +173,18 @@ class MainWindow(QMainWindow):
 
         return layout
 
+    def load_reconstruction(self):
+
+        shot = int(self.shot_edit.text())
+        run = int(self.run_edit.text())
+
+        self.solver = EFIT(
+            shot=shot,
+            run=run
+        )
+
+        self.page.set_solver(self.solver)
+
     # =====================================================
     # TOP TOOLBAR
     # =====================================================
@@ -182,10 +201,10 @@ class MainWindow(QMainWindow):
             QLabel("Shot")
         )
 
-        shot = QLineEdit("4398")
+        self.shot_edit = QLineEdit("4398")
 
         layout.addWidget(
-            shot
+            self.shot_edit
         )
 
         # -------------------------------------------------
@@ -196,10 +215,10 @@ class MainWindow(QMainWindow):
             QLabel("Run")
         )
 
-        run = QLineEdit("1003")
+        self.run_edit = QLineEdit("1003")
 
         layout.addWidget(
-            run
+            self.run_edit
         )
 
         # -------------------------------------------------
@@ -210,10 +229,10 @@ class MainWindow(QMainWindow):
             QLabel("Time")
         )
 
-        time = QLineEdit("0.284")
+        self.time_edit = QLineEdit("0.284")
 
         layout.addWidget(
-            time
+            self.time_edit
         )
 
         # Push buttons to the right
@@ -223,16 +242,20 @@ class MainWindow(QMainWindow):
         # Load
         # -------------------------------------------------
 
-        load_button = QPushButton(
+        self.load_button = QPushButton(
             "Load"
         )
 
-        load_button.setObjectName(
+        self.load_button.setObjectName(
             "loadButton"
         )
 
+        self.load_button.clicked.connect(
+            self.load_reconstruction
+        )
+
         layout.addWidget(
-            load_button
+            self.load_button
         )
 
         # -------------------------------------------------

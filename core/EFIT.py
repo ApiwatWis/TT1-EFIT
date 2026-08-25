@@ -152,10 +152,10 @@ class EFIT:
         )
 
         ### load discharg and derived parameters ###
-        tt1.load_discharge()
+        self.tt1.load_discharge()
 
         # limiters parameters
-        self.lim_inner_surface_r, self.lim_inner_surface_z = tt1.get_inner_limiter_surface(R_center = self.R_center_vessel, Z_center=self.Z_center_vessel)
+        self.lim_inner_surface_r, self.lim_inner_surface_z = self.tt1.get_inner_limiter_surface(R_center = self.R_center_vessel, Z_center=self.Z_center_vessel)
 
         # calculates or read existing green matrix
         self.G_plasma_matrix = self.plasma.get_plasma_response(self.grid, self.gm)
@@ -887,7 +887,7 @@ class EFIT:
 
         try:
 
-            cov_u = self.plasma.calc_coeff(
+            cov_u = self.plasma.calc_coeff_cov(
                 self.plasma.U
             )
 
