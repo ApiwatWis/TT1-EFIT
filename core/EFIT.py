@@ -13,6 +13,7 @@ from data_io.tt1_data_handling import TT1Machine
 from core.green_matrix import GreenMatrixGenerator
 from core.equilibrium_grid import EquilibriumGrid
 from reconstruction.plasma_model import PlasmaModel
+from reconstruction.extremum_solver import NewtonExtremum
 
 ### Visualization tools ###
 def plot_crossection(
@@ -114,6 +115,10 @@ class EFIT:
         ### instantiate required classes for calculation ###
         self.plasma = PlasmaModel()
         self.gm = GreenMatrixGenerator()
+        self.newton_solver = NewtonExtremum(
+            psi=np.zeros((self.grid.nr, self.grid.nz)),
+            grid=self.grid
+        )
 
         ### EFIT parameters ###
 
@@ -703,6 +708,230 @@ class EFIT:
         self.psi_edge = np.min(psi_at_limiter)  
         return self.psi_edge
 
+    def step_reconstruction(
+        self,
+        time,
+        n1_p=4,
+        n1_g=1,
+        n2_p=1,
+        n2_g=1,
+    ):
+
+        # -------------------------------------------------
+        # Update time
+        # -------------------------------------------------
+
+        self.update_params(
+            new_time=time
+        )
+
+        # -------------------------------------------------
+        # Initialize reconstruction
+        # -------------------------------------------------
+
+        self._initialize_reconstruction()
+
+        # -------------------------------------------------
+        # First reconstruction stage
+        # -------------------------------------------------
+
+        first_hist = self._run_reconstruction_stage(
+            n_p=n1_p,
+            n_g=n1_g,
+        )
+
+        # -------------------------------------------------
+        # Second reconstruction stage
+        # -------------------------------------------------
+
+        second_hist = self._run_reconstruction_stage(
+            n_p=n2_p,
+            n_g=n2_g,
+        )
+
+        # -------------------------------------------------
+        # Record convergence information
+        # -------------------------------------------------
+
+        self._record_convergence_history(
+            first_hist,
+            second_hist,
+        )
+
+        # -------------------------------------------------
+        # Find magnetic axis
+        # -------------------------------------------------
+
+        self._find_axis(
+            second_hist
+        )
+
+        # -------------------------------------------------
+        # Calculate location uncertainty
+        # -------------------------------------------------
+
+        self._calculate_location_error()
+
+
+    def _initialize_reconstruction(self):
+
+        self.J_phi_scaled_init = (
+            self.initialize_scaled_J(
+                self.R_center_vessel,
+                self.Z_center_vessel,
+            )
+        )
+
+
+    def _set_reconstruction_basis(
+        self,
+        n_p,
+        n_g,
+    ):
+
+        pressure_basis = [
+            lambda R_in, psi_in, i=i:
+                R_in * psi_in**i
+            for i in range(1, n_p + 1)
+        ]
+
+        toroidal_basis = [
+            lambda R_in, psi_in, i=i:
+                (
+                    1.0
+                    / (self.plasma.mu0 * R_in)
+                ) * psi_in**i
+            for i in range(1, n_g + 1)
+        ]
+
+        self.plasma.set_basis(
+            pressure_basis=pressure_basis,
+            toroidal_basis=toroidal_basis,
+        )
+
+
+    def _run_reconstruction_stage(
+        self,
+        n_p,
+        n_g,
+    ):
+
+        self._set_reconstruction_basis(
+            n_p=n_p,
+            n_g=n_g,
+        )
+
+        return self.picard_optimization(
+            prev_R=self.R_center_vessel,
+            prev_Z=self.Z_center_vessel,
+            verbose=False,
+        )
+
+
+    def _record_convergence_history(
+        self,
+        first_hist,
+        second_hist,
+    ):
+
+        first_delta_psi = first_hist["delta_psi"]
+        first_residual = first_hist["residual"]
+
+        second_delta_psi = second_hist["delta_psi"]
+        second_residual = second_hist["residual"]
+
+        self.delta_psi_record = (
+            first_delta_psi
+            + second_delta_psi
+        )
+
+        self.residual_record = (
+            first_residual
+            + second_residual
+        )
+
+        self.first_num_iteration = len(
+            first_delta_psi
+        )
+
+        self.second_num_iteration = len(
+            second_delta_psi
+        )
+
+        self.total_iteration = (
+            self.first_num_iteration
+            + self.second_num_iteration
+        )
+
+
+    def _find_axis(self, final_history):
+
+        self.newton_solver.update_psi(
+            self.psi_i_plasma
+        )
+
+        R0 = final_history["R_center"][-1]
+        Z0 = final_history["Z_center"][-1]
+
+        self.R_axis, self.Z_axis = (
+            self.newton_solver.find_extremum(
+                X0=(R0, Z0)
+            )
+        )
+
+        self.a_minor = (
+            final_history["a_minor"][-1]
+        )
+
+
+    def _calculate_location_error(self):
+
+        try:
+
+            cov_u = self.plasma.calc_coeff(
+                self.plasma.U
+            )
+
+            H_u = self.plasma.calc_coeff_jacobian(
+                self.grid
+            )
+
+            cov_psi = self.plasma.calc_psi_cov(
+                self.G_plasma_matrix,
+                self.grid,
+                H_u,
+                cov_u,
+            )
+
+            self.sigma_psi = (
+                np.sqrt(np.diag(cov_psi))
+                .reshape(
+                    self.grid.nr,
+                    self.grid.nz,
+                )
+            )
+
+            self.R_err, self.Z_err = (
+                self.newton_solver.location_error(
+                    self.sigma_psi
+                )
+            )
+
+            self.linAlgError = False
+
+        except np.linalg.LinAlgError:
+
+            self.linAlgError = True
+
+            self.sigma_psi = np.zeros(
+                (
+                    self.grid.nr,
+                    self.grid.nz,
+                )
+            )
+
+            self.R_err = 0
+            self.Z_err = 0
 if __name__ == "__main__":
     # quick tests
 
@@ -711,20 +940,20 @@ if __name__ == "__main__":
 
     probe_indices = [0,3,6,9]
 
-    solver = EFIT(tt1)
-    solver.tolerance = 1e-4
+    self = EFIT(tt1)
+    self.tolerance = 1e-4
 
     # --- time 1 ---
-    snapshot = solver.load_snapshot(time = 340/1000)
+    snapshot = self.load_snapshot(time = 340/1000)
 
-    history = solver.picard_optimization(prev_R=solver.R_center_vessel, prev_Z=solver.Z_center_vessel)
+    history = self.picard_optimization(prev_R=self.R_center_vessel, prev_Z=self.Z_center_vessel)
     
     # Assuming your TT1Machine instance is named `tt1`
-    psi_edge = solver.cal_psi_edge()
+    psi_edge = self.cal_psi_edge()
 
-    solver.plasma.plot_flux_map(
-        grid=solver.grid, 
-        psi_total=solver.psi_total, 
+    self.plasma.plot_flux_map(
+        grid=self.grid, 
+        psi_total=self.psi_total, 
         psi_edge=psi_edge, 
         machine=tt1,               # Pass the TT-1 machine data
         added_text=f'psi_total at t = {340:.2f} ms',
@@ -733,13 +962,13 @@ if __name__ == "__main__":
     )
 
     # --- time 2 ---
-    solver.update_params(new_time = 380/1000, new_flux_loop_indices=[0,1,4,5,6])
-    history = solver.picard_optimization(prev_R=solver.R_center_vessel, prev_Z=solver.Z_center_vessel)
-    psi_edge = solver.cal_psi_edge()
+    self.update_params(new_time = 380/1000, new_flux_loop_indices=[0,1,4,5,6])
+    history = self.picard_optimization(prev_R=self.R_center_vessel, prev_Z=self.Z_center_vessel)
+    psi_edge = self.cal_psi_edge()
 
-    solver.plasma.plot_flux_map(
-        grid=solver.grid, 
-        psi_total=solver.psi_total, 
+    self.plasma.plot_flux_map(
+        grid=self.grid, 
+        psi_total=self.psi_total, 
         psi_edge=psi_edge, 
         machine=tt1,               # Pass the TT-1 machine data
         added_text=f'psi_total at t = {380:.2f} ms',
@@ -767,7 +996,7 @@ if __name__ == "__main__":
     plot_helper(history, "residual", ax=ax[3])
 
 
-    fig.suptitle(f"Optimization at t = {solver._current_time * 1000:.2f} ms")
+    fig.suptitle(f"Optimization at t = {self._current_time * 1000:.2f} ms")
     plt.tight_layout()
     plt.show()
 
