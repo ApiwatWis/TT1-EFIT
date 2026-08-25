@@ -12,33 +12,56 @@ class EquilibriumPage(QWidget):
 
         layout = QGridLayout(self)
 
+        # -------------------------------------------------
+        # Main contour plots
+        # -------------------------------------------------
+
         self.psi_plot = self.placeholder()
         self.current_plot = self.placeholder()
         self.pressure_plot = self.placeholder()
 
-        self.delta_plot = self.placeholder()
-        self.residual_plot = self.placeholder()
-
-        # Top row: 3 equal plots
         layout.addWidget(self.psi_plot, 0, 0)
         layout.addWidget(self.current_plot, 0, 1)
         layout.addWidget(self.pressure_plot, 0, 2)
 
-        # Bottom row: 2 equal plots across the full width
+        # -------------------------------------------------
+        # Corresponding error plots
+        # -------------------------------------------------
+
+        self.psi_error_plot = self.placeholder()
+        self.current_error_plot = self.placeholder()
+        self.pressure_error_plot = self.placeholder()
+
+        layout.addWidget(self.psi_error_plot, 1, 0)
+        layout.addWidget(self.current_error_plot, 1, 1)
+        layout.addWidget(self.pressure_error_plot, 1, 2)
+
+        # -------------------------------------------------
+        # Convergence and residual plots
+        # -------------------------------------------------
+
+        self.delta_plot = self.placeholder()
+        self.residual_plot = self.placeholder()
+
         bottom_layout = QHBoxLayout()
 
         bottom_layout.addWidget(self.delta_plot)
         bottom_layout.addWidget(self.residual_plot)
 
-        layout.addLayout(bottom_layout, 1, 0, 1, 3)
+        layout.addLayout(bottom_layout, 2, 0, 1, 3)
 
-        layout.setRowStretch(0, 3)
-        layout.setRowStretch(1, 2)
+        # -------------------------------------------------
+        # Row proportions
+        # -------------------------------------------------
+
+        layout.setRowStretch(0, 5)  # Contours
+        layout.setRowStretch(1, 5)  # Errors
+        layout.setRowStretch(2, 2)  # Convergence / residual
 
     def placeholder(self):
 
         frame = QFrame()
         frame.setFrameShape(QFrame.Box)
-        frame.setMinimumSize(250, 250)
+        frame.setMinimumSize(250, 150)
 
         return frame
