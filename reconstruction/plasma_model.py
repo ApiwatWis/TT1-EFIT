@@ -212,6 +212,82 @@ class PlasmaModel:
 
         return pressure
 
+    def calc_pressure_jacobian(self, grid):
+        """
+        Construct the Jacobian H_p = dP/dU for the plasma pressure.
+
+        Only the pressure-basis coefficients (alpha_i) affect pressure —
+        the toroidal-field coefficients (beta_i) have zero effect — so
+        those columns are left as zero, matching the column layout used
+        by calc_coeff_jacobian.
+
+        Parameters
+        ----------
+        grid : EquilibriumGrid
+
+        Returns
+        -------
+        H_p : ndarray
+            Shape = (Ngrid, Ncoeff)
+
+            Rows    : plasma grid points (flattened, same order as
+                    self.psi_n.ravel() / reshape(grid.nr, grid.nz))
+            Columns : fitted coefficients
+                    [alpha1 ... alphaNp beta1 ... betaNt]
+        """
+
+        inside_plasma = (self.psi_n >= 0.0) & (self.psi_n <= 1.0)
+
+        H_p = np.zeros((self.psi_n.size, self.num_basis))
+
+        for idx, psi_n_val in np.ndenumerate(self.psi_n):
+
+            if not inside_plasma[idx]:
+                continue
+
+            integral = np.array([
+                quad(
+                    lambda psi: self.pressure_basis[i](grid.R[idx], psi) / grid.R[idx],
+                    0, psi_n_val
+                )[0]
+                for i in range(self.num_pressure_basis)
+            ])
+
+            flat_idx = np.ravel_multi_index(idx, self.psi_n.shape)
+
+            H_p[flat_idx, :self.num_pressure_basis] = -self.delta_psi * integral
+
+        return H_p
+
+
+    def calc_pressure_error(self, grid, cov_u):
+        """
+        Propagate coefficient covariance (cov_u) through the pressure
+        Jacobian (H_p) into a pressure uncertainty map, mirroring how
+        sigma_J is derived from H_u.
+
+        Parameters
+        ----------
+        grid : EquilibriumGrid
+        cov_u : (P, P)
+            Covariance of fitted coefficients, e.g. from calc_coeff_cov.
+
+        Returns
+        -------
+        sigma_pressure : ndarray, shape (grid.nr, grid.nz)
+            1-sigma uncertainty on the pressure profile.
+        """
+
+        H_p = self.calc_pressure_jacobian(grid)
+
+        cov_pressure = H_p @ cov_u @ H_p.T
+
+        sigma_pressure = np.sqrt(np.diag(cov_pressure)).reshape(
+            grid.nr, grid.nz
+        )
+
+        return sigma_pressure
+
     def calc_beta_poloidal(self, pressure_mesh, grid, Ip, a_minor):
         dA = grid.dr * grid.dz
 

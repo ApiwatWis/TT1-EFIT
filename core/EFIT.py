@@ -706,7 +706,7 @@ class EFIT:
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
         self.psi_edge = np.min(psi_at_limiter)  
         return self.psi_edge
-
+    
     def step_reconstruction(
         self,
         time,
@@ -766,10 +766,20 @@ class EFIT:
         )
 
         # -------------------------------------------------
-        # Calculate location uncertainty
+        # Calculate uncertainties (location, current, flux)
         # -------------------------------------------------
 
-        self._calculate_location_error()
+        self._calculate_uncertainties()
+
+
+        # -------------------------------------------------
+        # Calculate pressure
+        # -------------------------------------------------
+
+        self._calculate_pressure()
+        self.sigma_pressure = self.plasma.calc_pressure_error(
+            self.grid, self.cov_u
+        )
 
 
     def _initialize_reconstruction(self):
@@ -883,54 +893,89 @@ class EFIT:
         )
 
 
-    def _calculate_location_error(self):
+    def _calculate_pressure(self):
+
+        self.plasma_pressure = (
+            self.plasma.calc_plasma_pressure(
+                self.grid
+            )
+        )
+
+
+    def _calculate_uncertainties(self):
+        """
+        Propagate coefficient covariance (self.cov_u) through the
+        coefficient Jacobian (H_u) into flux, current, and
+        magnetic-axis location uncertainties.
+        """
 
         try:
 
-            cov_u = self.plasma.calc_coeff_cov(
-                self.plasma.U
-            )
-
-            H_u = self.plasma.calc_coeff_jacobian(
-                self.grid
-            )
-
-            cov_psi = self.plasma.calc_psi_cov(
-                self.G_plasma_matrix,
-                self.grid,
-                H_u,
-                cov_u,
-            )
-
-            self.sigma_psi = (
-                np.sqrt(np.diag(cov_psi))
-                .reshape(
-                    self.grid.nr,
-                    self.grid.nz,
+                self.cov_u = self.plasma.calc_coeff_cov(
+                    self.plasma.U
                 )
-            )
 
-            self.R_err, self.Z_err = (
-                self.newton_solver.location_error(
-                    self.sigma_psi
+                H_u = self.plasma.calc_coeff_jacobian(
+                    self.grid
                 )
-            )
 
-            self.linAlgError = False
+                # Flux uncertainty
+                cov_psi = self.plasma.calc_psi_cov(
+                    self.G_plasma_matrix,
+                    self.grid,
+                    H_u,
+                    self.cov_u,
+                )
+
+                self.sigma_psi = (
+                    np.sqrt(np.diag(cov_psi))
+                    .reshape(
+                        self.grid.nr,
+                        self.grid.nz,
+                    )
+                )
+
+                # Current uncertainty
+                cov_J = H_u @ self.cov_u @ H_u.T
+
+                self.sigma_J = (
+                    np.sqrt(np.diag(cov_J))
+                    .reshape(
+                        self.grid.nr,
+                        self.grid.nz,
+                    )
+                )
+
+                # Axis location uncertainty
+                self.R_err, self.Z_err = (
+                    self.newton_solver.location_error(
+                        self.sigma_psi
+                    )
+                )
+
+                self.linAlgError = False
 
         except np.linalg.LinAlgError:
 
-            self.linAlgError = True
+                self.linAlgError = True
 
-            self.sigma_psi = np.zeros(
-                (
-                    self.grid.nr,
-                    self.grid.nz,
+                self.sigma_psi = np.zeros(
+                    (
+                        self.grid.nr,
+                        self.grid.nz,
+                    )
                 )
-            )
 
-            self.R_err = 0
-            self.Z_err = 0
+                self.sigma_J = np.zeros(
+                    (
+                        self.grid.nr,
+                        self.grid.nz,
+                    )
+                )
+
+                self.R_err = 0
+                self.Z_err = 0
+
 if __name__ == "__main__":
     # quick tests
 

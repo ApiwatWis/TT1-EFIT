@@ -8,6 +8,37 @@ from PySide6.QtWidgets import (
     QFrame,
 )
 
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+
+
+def draw_contourf(ax, values, contour_label):
+
+    R, Z, field = values
+
+    # Filled contours
+    contourf = ax.contourf(
+        R,
+        Z,
+        field,
+        cmap="plasma"
+    )
+
+    ax.set_aspect("equal")
+    ax.tick_params(labelsize=8)
+
+    # Colorbar (shrunk so it doesn't dominate a small panel)
+    cbar = ax.figure.colorbar(
+        contourf,
+        ax=ax,
+        fraction=0.046,
+        pad=0.04,
+    )
+    cbar.set_label(contour_label, fontsize=8)
+    cbar.ax.tick_params(labelsize=7)
+
+    return contourf
+
 
 class EquilibriumPage(QWidget):
 
@@ -21,6 +52,7 @@ class EquilibriumPage(QWidget):
         self.solver = solver
         self.solver.step_reconstruction(float(time_edit))
         self.update_axis_values()
+        self.update_plots()
 
     def update_axis_values(self):
 
@@ -155,37 +187,37 @@ class EquilibriumPage(QWidget):
         # Main contour plots
         # -------------------------------------------------
 
-        self.psi_plot = self.placeholder()
-        self.current_plot = self.placeholder()
-        self.pressure_plot = self.placeholder()
+        self.psi_canvas, self.psi_figure = self.create_canvas()
+        self.current_canvas, self.current_figure = self.create_canvas()
+        self.pressure_canvas, self.pressure_figure = self.create_canvas()
 
-        layout.addWidget(self.psi_plot, 0, 0)
-        layout.addWidget(self.current_plot, 0, 1)
-        layout.addWidget(self.pressure_plot, 0, 2)
+        layout.addWidget(self.psi_canvas, 0, 0)
+        layout.addWidget(self.current_canvas, 0, 1)
+        layout.addWidget(self.pressure_canvas, 0, 2)
 
         # -------------------------------------------------
         # Corresponding error plots
         # -------------------------------------------------
 
-        self.psi_error_plot = self.placeholder()
-        self.current_error_plot = self.placeholder()
-        self.pressure_error_plot = self.placeholder()
+        self.psi_error_canvas, self.psi_error_figure = self.create_canvas()
+        self.current_error_canvas, self.current_error_figure = self.create_canvas()
+        self.pressure_error_canvas, self.pressure_error_figure = self.create_canvas()
 
-        layout.addWidget(self.psi_error_plot, 1, 0)
-        layout.addWidget(self.current_error_plot, 1, 1)
-        layout.addWidget(self.pressure_error_plot, 1, 2)
+        layout.addWidget(self.psi_error_canvas, 1, 0)
+        layout.addWidget(self.current_error_canvas, 1, 1)
+        layout.addWidget(self.pressure_error_canvas, 1, 2)
 
         # -------------------------------------------------
         # Convergence and residual plots
         # -------------------------------------------------
 
-        self.delta_plot = self.placeholder()
-        self.residual_plot = self.placeholder()
+        self.delta_canvas, self.delta_figure = self.create_canvas()
+        self.residual_canvas, self.residual_figure = self.create_canvas()
 
         bottom_layout = QHBoxLayout()
 
-        bottom_layout.addWidget(self.delta_plot)
-        bottom_layout.addWidget(self.residual_plot)
+        bottom_layout.addWidget(self.delta_canvas)
+        bottom_layout.addWidget(self.residual_canvas)
 
         layout.addLayout(bottom_layout, 2, 0, 1, 3)
 
@@ -198,6 +230,80 @@ class EquilibriumPage(QWidget):
         layout.setRowStretch(2, 2)  # Convergence / residual
 
         return layout
+
+    def create_canvas(self):
+
+        figure = Figure(figsize=(4, 3), constrained_layout=True)
+        canvas = FigureCanvasQTAgg(figure)
+
+        return canvas, figure
+
+    def update_plots(self):
+
+        if self.solver is None:
+            return
+
+        # -------------------------------------------------
+        # Contour plots
+        #
+        # NOTE: swap these attribute names for whatever
+        # your solver actually exposes; each is expected
+        # to be an (R, Z, field) tuple.
+        # -------------------------------------------------
+
+        contour_plots = (
+            (self.psi_canvas, self.psi_figure,
+             self.solver.psi_i_plasma, "-Poloidal Flux/2π", r"$\psi$ [Wb/rad]"),
+            (self.current_canvas, self.current_figure,
+             self.solver.J_phi_scaled, "Toroidal Current", r"J [A/m$^2$]"),
+            (self.pressure_canvas, self.pressure_figure,
+             self.solver.plasma_pressure, "Pressure", "p [Pa]"),
+            (self.psi_error_canvas, self.psi_error_figure,
+             self.solver.sigma_psi, "Flux Error", r"$\Delta\psi$"),
+            (self.current_error_canvas, self.current_error_figure,
+             self.solver.sigma_J, "Current Error", r"$\Delta J$"),
+            (self.pressure_error_canvas, self.pressure_error_figure,
+             self.solver.sigma_pressure, "Pressure Error", r"$\Delta p$"),
+        )
+
+        for canvas, figure, values, _, contour_label in contour_plots:
+
+            # Clear the whole figure (not just the axes) so the
+            # old colorbar doesn't stick around next to the new one
+            figure.clear()
+            ax = figure.add_subplot(111)
+
+            draw_contourf(ax, (self.solver.grid.R, self.solver.grid.Z, values), contour_label)
+
+            canvas.draw_idle()
+
+        # -------------------------------------------------
+        # Convergence / residual plots
+        #
+        # NOTE: again, swap these for your solver's actual
+        # history attributes (expected to be simple sequences).
+        # -------------------------------------------------
+
+        convergence_plots = (
+            (self.delta_canvas, self.delta_figure,
+             self.solver.delta_psi_record, "Delta convergence", r"$\Delta$"),
+            (self.residual_canvas, self.residual_figure,
+             self.solver.residual_record, "Residual convergence", "Residual"),
+        )
+
+        for canvas, figure, history, title, ylabel in convergence_plots:
+
+            figure.clear()
+            ax = figure.add_subplot(111)
+
+            ax.plot(history)
+            ax.set_title(title, fontsize=10)
+            ax.set_xlabel("Iteration", fontsize=8)
+            ax.set_ylabel(ylabel, fontsize=8)
+            ax.tick_params(labelsize=7)
+            ax.set_yscale('log')
+
+            canvas.draw_idle()
 
     def placeholder(self):
 
