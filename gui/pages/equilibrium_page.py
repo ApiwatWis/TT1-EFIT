@@ -1,4 +1,12 @@
-from PySide6.QtWidgets import QWidget, QGridLayout, QHBoxLayout, QFrame
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QWidget,
+    QGridLayout,
+    QHBoxLayout,
+    QVBoxLayout,
+    QLabel,
+    QFrame,
+)
 
 
 class EquilibriumPage(QWidget):
@@ -6,15 +14,142 @@ class EquilibriumPage(QWidget):
     def __init__(self, solver):
         super().__init__()
 
+        self.solver = solver
         self.build_ui()
-        self.solver = solver
 
-    def set_solver(self, solver):
+    def set_solver(self, solver, time_edit):
         self.solver = solver
+        self.solver.step_reconstruction(float(time_edit))
+        self.update_axis_values()
+
+    def update_axis_values(self):
+
+        if self.solver is None:
+            self.r_axis_label.setText("X")
+            self.z_axis_label.setText("X")
+            self.a_minor_label.setText("X")
+
+        else:
+            self.r_axis_label.setText(f"{self.solver.R_axis:.3f} ± {self.solver.R_err:.3f}")
+            self.z_axis_label.setText(f"{self.solver.Z_axis:.3f} ± {self.solver.Z_err:.3f}")
+            self.a_minor_label.setText(f"{self.solver.a_minor:.3f}")
 
     def build_ui(self):
 
-        layout = QGridLayout(self)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        # -------------------------------------------------
+        # Sidebar
+        # -------------------------------------------------
+
+        layout.addWidget(
+            self.create_sidebar()
+        )
+
+        # -------------------------------------------------
+        # Plots
+        # -------------------------------------------------
+
+        layout.addLayout(
+            self.create_plots(),
+            stretch=1
+        )
+
+    # =====================================================
+    # SIDEBAR
+    # =====================================================
+
+    def create_sidebar(self):
+        sidebar = QWidget()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(220)
+
+        layout = QVBoxLayout(sidebar)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(8)
+
+        # -------------------------------------------------
+        # AXIS title
+        # -------------------------------------------------
+        axis_title = QLabel("AXIS")
+        axis_title.setObjectName("sectionTitle")
+        layout.addWidget(axis_title)
+
+        # -------------------------------------------------
+        # Axis separator
+        # -------------------------------------------------
+        axis_line = QFrame()
+        axis_line.setFrameShape(QFrame.Shape.HLine)
+        axis_line.setFrameShadow(QFrame.Shadow.Plain)
+        axis_line.setObjectName("axisLine")
+        layout.addWidget(axis_line)
+
+        # -------------------------------------------------
+        # Axis values
+        # -------------------------------------------------
+        axis_grid = QGridLayout()
+        axis_grid.setContentsMargins(0, 0, 0, 0)
+        axis_grid.setHorizontalSpacing(12)
+        axis_grid.setVerticalSpacing(6)
+
+        # Left column: labels
+        axis_grid.addWidget(QLabel("R axis [m]"), 0, 0)
+        axis_grid.addWidget(QLabel("Z axis [m]"), 1, 0)
+        axis_grid.addWidget(QLabel("a minor [m]"), 2, 0)
+
+        # Right column: values
+        self.r_axis_label = QLabel("X")
+        self.z_axis_label = QLabel("X")
+        self.a_minor_label = QLabel("X")
+
+        for value_label in (
+            self.r_axis_label,
+            self.z_axis_label,
+            self.a_minor_label,
+        ):
+            value_label.setAlignment(
+                Qt.Alignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                )
+            )
+        axis_grid.addWidget(self.r_axis_label, 0, 1)
+        axis_grid.addWidget(self.z_axis_label, 1, 1)
+        axis_grid.addWidget(self.a_minor_label, 2, 1)
+
+        # Push value column to the right edge
+        axis_grid.setColumnStretch(0, 0)
+        axis_grid.setColumnStretch(1, 1)
+
+        layout.addLayout(axis_grid)
+
+        self.update_axis_values()
+
+        # -------------------------------------------------
+        # OPTIMIZATION title
+        # -------------------------------------------------
+        optimization_title = QLabel("OPTIMIZATION")
+        optimization_title.setObjectName("sectionTitle")
+        layout.addWidget(optimization_title)
+
+        # -------------------------------------------------
+        # Optimization separator
+        # -------------------------------------------------
+        optimization_line = QFrame()
+        optimization_line.setFrameShape(QFrame.Shape.HLine)
+        optimization_line.setFrameShadow(QFrame.Shadow.Plain)
+        optimization_line.setObjectName("axisLine")
+        layout.addWidget(optimization_line)
+
+        layout.addStretch()
+
+        return sidebar
+    # =====================================================
+    # PLOTS
+    # =====================================================
+    def create_plots(self):
+
+        layout = QGridLayout()
 
         # -------------------------------------------------
         # Main contour plots
@@ -61,6 +196,8 @@ class EquilibriumPage(QWidget):
         layout.setRowStretch(0, 5)  # Contours
         layout.setRowStretch(1, 5)  # Errors
         layout.setRowStretch(2, 2)  # Convergence / residual
+
+        return layout
 
     def placeholder(self):
 

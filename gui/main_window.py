@@ -6,7 +6,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QLineEdit,
-    QFrame,
     QButtonGroup,
 )
 
@@ -65,25 +64,13 @@ class MainWindow(QMainWindow):
         # Main content
         # -------------------------------------------------
 
-        content_layout = QHBoxLayout()
-
-        # Sidebar
-        content_layout.addWidget(
-            self.create_sidebar()
-        )
-
-        # Equilibrium page
         self.page = EquilibriumPage(
             solver=self.solver
         )
 
-        content_layout.addWidget(
+        main_layout.addWidget(
             self.page,
             stretch=1
-        )
-
-        main_layout.addLayout(
-            content_layout
         )
 
     # =====================================================
@@ -173,7 +160,7 @@ class MainWindow(QMainWindow):
 
         return layout
 
-    def load_reconstruction(self):
+    def load_reconstruction(self, time_edit):
 
         shot = int(self.shot_edit.text())
         run = int(self.run_edit.text())
@@ -183,7 +170,7 @@ class MainWindow(QMainWindow):
             run=run
         )
 
-        self.page.set_solver(self.solver)
+        self.page.set_solver(self.solver, time_edit)
 
     # =====================================================
     # TOP TOOLBAR
@@ -251,7 +238,9 @@ class MainWindow(QMainWindow):
         )
 
         self.load_button.clicked.connect(
-            self.load_reconstruction
+            lambda: self.load_reconstruction(
+                self.time_edit.text()
+            )
         )
 
         layout.addWidget(
@@ -275,132 +264,6 @@ class MainWindow(QMainWindow):
         )
 
         return layout
-
-    # =====================================================
-    # SIDEBAR
-    # =====================================================
-    def create_sidebar(self):
-
-        sidebar = QWidget()
-
-        sidebar.setObjectName(
-            "sidebar"
-        )
-
-        sidebar.setFixedWidth(
-            220
-        )
-
-        layout = QVBoxLayout(
-            sidebar
-        )
-
-        layout.setContentsMargins(
-            16,
-            16,
-            16,
-            16
-        )
-
-        layout.setSpacing(
-            8
-        )
-
-        # -------------------------------------------------
-        # AXIS title
-        # -------------------------------------------------
-
-        axis_title = QLabel(
-            "AXIS"
-        )
-
-        axis_title.setObjectName(
-            "sectionTitle"
-        )
-
-        layout.addWidget(
-            axis_title
-        )
-
-        # -------------------------------------------------
-        # Axis separator
-        # -------------------------------------------------
-
-        axis_line = QFrame()
-
-        axis_line.setFrameShape(
-            QFrame.Shape.HLine
-        )
-
-        axis_line.setFrameShadow(
-            QFrame.Shadow.Plain
-        )
-
-        axis_line.setObjectName(
-            "axisLine"
-        )
-
-        layout.addWidget(
-            axis_line
-        )
-
-        # -------------------------------------------------
-        # Axis values
-        # -------------------------------------------------
-
-        layout.addWidget(
-            QLabel("R axis")
-        )
-
-        layout.addWidget(
-            QLabel("Z axis")
-        )
-
-        layout.addWidget(
-            QLabel("a minor")
-        )
-
-        # -------------------------------------------------
-        # OPTIMIZATION title
-        # -------------------------------------------------
-
-        optimization_title = QLabel(
-            "OPTIMIZATION"
-        )
-
-        optimization_title.setObjectName(
-            "sectionTitle"
-        )
-
-        layout.addWidget(
-            optimization_title
-        )
-
-        # -------------------------------------------------
-        # Optimization separator
-        # -------------------------------------------------
-
-        optimization_line = QFrame()
-
-        optimization_line.setFrameShape(
-            QFrame.Shape.HLine
-        )
-
-        optimization_line.setFrameShadow(
-            QFrame.Shadow.Plain
-        )
-
-        optimization_line.setObjectName(
-            "axisLine"
-        )
-
-        layout.addWidget(
-            optimization_line
-        )
-
-        layout.addStretch()
-
-        return sidebar
 
     # =====================================================
     # STYLE

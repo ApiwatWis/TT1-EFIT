@@ -122,7 +122,7 @@ class EFIT:
         ### EFIT parameters ###
 
         # optmization parameters
-        self.max_iterations: int = 100
+        self.max_iterations: int = 50
         self.tolerance: float = 1e-3
         self.mixing_fraction: float = 0.55
 
