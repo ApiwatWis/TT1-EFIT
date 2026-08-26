@@ -169,7 +169,11 @@ def calc_sigma(time_series: np.ndarray, solver:EFIT, save_dir=None):
     sigma_Ip = sigma[29]          # index 29         → 1
     return (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip), sim, exp_data
  
-
+def calc_sigma_preshot(solver, save_dir=None):
+    pre_time = np.linspace(
+        0, solver.tt1.get_discharge_time()[0], 20
+        )
+    return calc_sigma(pre_time, solver, save_dir)
 
 if __name__ == "__main__":
     shot_number, run_number = 1641, 1003

@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 
+from core.weight import calc_sigma_preshot
+
 
 def draw_contourf(ax, values, contour_label):
 
@@ -50,7 +52,13 @@ class EquilibriumPage(QWidget):
 
     def set_solver(self, solver, time_edit):
         self.solver = solver
+        # --- setup automatic weights ---
+        self.solver.set_sigma(
+            calc_sigma_preshot(self.solver)[0]
+        )
+
         self.solver.step_reconstruction(float(time_edit))
+
         self.update_axis_values()
         self.update_plots()
 

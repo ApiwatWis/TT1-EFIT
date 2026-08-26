@@ -219,6 +219,13 @@ class EFIT:
         # flux edge
         self.psi_edge: float = None
 
+    def set_sigma(self,sigma):
+        (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
+
+        self.noise_flux = lambda exp_flux: sigma_flux
+        self.noise_tangent = lambda exp_bprobe: sigma_tangent
+        self.noise_normal = lambda exp_bprobe: sigma_normal * np.inf
+        self.noise_Ip = lambda exp_Ip: sigma_Ip * np.inf
 
     # BUG: this checking function is incomplete for other variables beside snapshot
     def _check_existance(self, param):
@@ -705,17 +712,18 @@ class EFIT:
         psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), psi_total)
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
         self.psi_edge = np.min(psi_at_limiter)  
-        return self.psi_edge
+        return self.psi_edge        
     
     def step_reconstruction(
         self,
         time,
-        n1_p=4,
+        n1_p=2,
         n1_g=1,
         n2_p=1,
         n2_g=1,
+        lambda1_reg=1e-11,
+        lambda2_reg=0.0,
     ):
-
         # -------------------------------------------------
         # Update time
         # -------------------------------------------------
@@ -737,7 +745,14 @@ class EFIT:
         first_hist = self._run_reconstruction_stage(
             n_p=n1_p,
             n_g=n1_g,
+            lambda_reg=lambda1_reg,
         )
+
+        # -------------------------------------------------
+        # Warm-start second stage from first stage's result
+        # -------------------------------------------------
+
+        self.J_phi_scaled_init = self.J_phi_scaled
 
         # -------------------------------------------------
         # Second reconstruction stage
@@ -746,6 +761,7 @@ class EFIT:
         second_hist = self._run_reconstruction_stage(
             n_p=n2_p,
             n_g=n2_g,
+            lambda_reg=lambda2_reg,
         )
 
         # -------------------------------------------------
@@ -796,7 +812,10 @@ class EFIT:
         self,
         n_p,
         n_g,
+        lambda_reg,
     ):
+
+        self.plasma.lambda_reg = lambda_reg
 
         pressure_basis = [
             lambda R_in, psi_in, i=i:
@@ -823,11 +842,13 @@ class EFIT:
         self,
         n_p,
         n_g,
+        lambda_reg,
     ):
 
         self._set_reconstruction_basis(
             n_p=n_p,
             n_g=n_g,
+            lambda_reg=lambda_reg,
         )
 
         return self.picard_optimization(
@@ -895,7 +916,7 @@ class EFIT:
 
     def _calculate_pressure(self):
 
-        self.plasma_pressure = (
+        self.plasma_pressure = np.abs(
             self.plasma.calc_plasma_pressure(
                 self.grid
             )
