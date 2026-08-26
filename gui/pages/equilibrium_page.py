@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.ticker import ScalarFormatter
 
 from core.weight import calc_sigma_preshot
 
@@ -18,29 +19,37 @@ def draw_contourf(ax, values, contour_label):
 
     R, Z, field = values
 
-    # Filled contours
     contourf = ax.contourf(
         R,
         Z,
         field,
-        cmap="plasma"
+        cmap="magma",
     )
 
     ax.set_aspect("equal")
     ax.tick_params(labelsize=8)
 
-    # Colorbar (shrunk so it doesn't dominate a small panel)
     cbar = ax.figure.colorbar(
         contourf,
         ax=ax,
         fraction=0.046,
         pad=0.04,
     )
+
     cbar.set_label(contour_label, fontsize=8)
     cbar.ax.tick_params(labelsize=7)
 
-    return contourf
+    # Scientific notation with a single multiplier at the top
+    formatter = ScalarFormatter(useMathText=False)
+    formatter.set_scientific(True)
+    formatter.set_powerlimits((0, 0))
 
+    cbar.ax.yaxis.set_major_formatter(formatter)
+
+    # Force plain "1e-3" instead of "×10⁻³"
+    cbar.ax.yaxis.get_offset_text().set_fontsize(7)
+
+    return contourf
 
 class EquilibriumPage(QWidget):
 
@@ -304,7 +313,7 @@ class EquilibriumPage(QWidget):
             figure.clear()
             ax = figure.add_subplot(111)
 
-            ax.plot(history)
+            ax.plot(history, color='black')
             ax.set_title(title, fontsize=10)
             ax.set_xlabel("Iteration", fontsize=8)
             ax.set_ylabel(ylabel, fontsize=8)
