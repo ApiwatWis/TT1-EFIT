@@ -708,10 +708,10 @@ class EFIT:
         return history_dict
     
     def cal_psi_edge(self):
-        # self.psi_i_plasma = self.psi_i_plasma + self.psi_coils
-        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_plasma)
+        self.psi_total = self.psi_i_plasma + self.psi_coils
+        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_total)
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
-        self.psi_edge = np.min(psi_at_limiter)  
+        self.psi_edge = np.max(psi_at_limiter)  
         return self.psi_edge        
     
     def step_reconstruction(

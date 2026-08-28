@@ -397,9 +397,9 @@ class EquilibriumPage(QWidget):
 
         convergence_plots = (
             (self.delta_canvas, self.delta_figure,
-             self.solver.delta_psi_record, "Delta convergence", r"$\Delta$"),
+             self.solver.delta_psi_record, "", r"$|\Delta \psi|$"),
             (self.residual_canvas, self.residual_figure,
-             self.solver.residual_record, "Residual convergence", "Residual2"),
+             self.solver.residual_record, "", "Residual2"),
         )
 
         for canvas, figure, history, title, ylabel in convergence_plots:
@@ -413,6 +413,8 @@ class EquilibriumPage(QWidget):
             ax.set_ylabel(ylabel, fontsize=8)
             ax.tick_params(labelsize=7)
             ax.set_yscale('log')
+
+            ax.axvline(self.solver.first_num_iteration, ls='--', color='red')
 
             canvas.draw_idle()
 
