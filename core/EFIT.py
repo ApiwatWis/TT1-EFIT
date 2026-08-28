@@ -714,17 +714,31 @@ class EFIT:
         self.psi_edge = np.max(psi_at_limiter)  
         return self.psi_edge        
 
-    def series_reconstruction(self, time_series):
-        self.R_axis_series = []
-        self.Z_axis_series = []
-        self.a_minor_series = []
+    def series_reconstruction(self, time_step=2e-3):
+        t1, t2 = self.tt1.get_discharge_time()
+        time_series = np.arange(t1,t2,time_step)
+
+        self.series_result = {
+            'R_axis':[], 'Z_axis':[], 'a_minor':[],
+            'R_err':[], 'Z_err':[],
+            'beta':[],
+        }
+        self.series_result['time'] = time_series
 
         for t in time_series:
             self.step_reconstruction(time=t)
 
-            self.R_axis_series.append(self.R_axis)
-            self.Z_axis_series.append(self.Z_axis)
-            self.a_minor_series.append(self.a_minor)
+            self.series_result['R_axis'].append(self.R_axis)
+            self.series_result['Z_axis'].append(self.Z_axis)
+            self.series_result['a_minor'].append(self.a_minor)
+
+            self.series_result['R_err'].append(self.R_err)
+            self.series_result['Z_err'].append(self.Z_err)
+
+            self.series_result['beta'].append(self.beta)
+
+            # use result as initial guess for next time step
+            self.J_phi_scaled_init = self.J_phi_scaled
 
         return
 
@@ -811,6 +825,10 @@ class EFIT:
             self.grid, self.cov_u
         )
 
+        # Calculate beta
+        self.beta = self.plasma.calc_beta_poloidal(
+            self.plasma_pressure, self.grid, self.snapshot['Ip'][0], self.a_minor
+        )
 
     def _initialize_reconstruction(self):
 

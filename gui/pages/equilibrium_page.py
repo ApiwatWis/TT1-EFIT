@@ -126,11 +126,13 @@ class EquilibriumPage(QWidget):
             delta_psi = self.solver.delta_psi_record[-1]
             residual = self.solver.residual_record[-1]
             converged = delta_psi < self.solver.tolerance
+            beta = self.solver.beta
 
             self.delta_psi_label.setText(f"{delta_psi:.3e}")
             self.convergence_label.setText("True" if converged else "False")
             self.iterations_label.setText(f"{self.solver.total_iteration}")
             self.residual_label.setText(f"{residual:.3e}")
+            self.beta_poloidal_label.setText(f"{beta:.3e}")
 
     def build_ui(self):
 
@@ -252,18 +254,21 @@ class EquilibriumPage(QWidget):
         optimization_grid.addWidget(QLabel("Convergence"), 1, 0)
         optimization_grid.addWidget(QLabel("# iterations"), 2, 0)
         optimization_grid.addWidget(QLabel("Residual"), 3, 0)
+        optimization_grid.addWidget(QLabel("βp"), 4, 0)
 
         # Right column: values
         self.delta_psi_label = QLabel("X")
         self.convergence_label = QLabel("X")
         self.iterations_label = QLabel("X")
         self.residual_label = QLabel("X")
+        self.beta_poloidal_label = QLabel("X")
 
         for value_label in (
             self.delta_psi_label,
             self.convergence_label,
             self.iterations_label,
             self.residual_label,
+            self.beta_poloidal_label
         ):
             value_label.setAlignment(
                 Qt.Alignment(
@@ -275,6 +280,7 @@ class EquilibriumPage(QWidget):
         optimization_grid.addWidget(self.convergence_label, 1, 1)
         optimization_grid.addWidget(self.iterations_label, 2, 1)
         optimization_grid.addWidget(self.residual_label, 3, 1)
+        optimization_grid.addWidget(self.beta_poloidal_label, 4, 1)
 
         # Push value column to the right edge
         optimization_grid.setColumnStretch(0, 0)
