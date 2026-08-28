@@ -713,7 +713,21 @@ class EFIT:
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
         self.psi_edge = np.max(psi_at_limiter)  
         return self.psi_edge        
-    
+
+    def series_reconstruction(self, time_series):
+        self.R_axis_series = []
+        self.Z_axis_series = []
+        self.a_minor_series = []
+
+        for t in time_series:
+            self.step_reconstruction(time=t)
+
+            self.R_axis_series.append(self.R_axis)
+            self.Z_axis_series.append(self.Z_axis)
+            self.a_minor_series.append(self.a_minor)
+
+        return
+
     def step_reconstruction(
         self,
         time,
