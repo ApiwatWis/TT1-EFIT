@@ -15,7 +15,7 @@ from matplotlib.ticker import ScalarFormatter
 from core.weight import calc_sigma_preshot
 
 
-def draw_contourf(ax, values, contour_label):
+def draw_contourf(ax, values, contour_label, solver):
 
     R, Z, field = values
 
@@ -24,7 +24,10 @@ def draw_contourf(ax, values, contour_label):
         Z,
         field,
         cmap="magma",
+        levels=20
     )
+
+    ax.plot(solver.R_axis, solver.Z_axis, marker='x', color='white', markersize=12)
 
     ax.set_aspect("equal")
     ax.tick_params(labelsize=8)
@@ -69,6 +72,7 @@ class EquilibriumPage(QWidget):
         self.solver.step_reconstruction(float(time_edit))
 
         self.update_axis_values()
+        self.update_optimization_values()
         self.update_plots()
 
     def update_axis_values(self):
@@ -82,6 +86,24 @@ class EquilibriumPage(QWidget):
             self.r_axis_label.setText(f"{self.solver.R_axis:.3f} ± {self.solver.R_err:.3f}")
             self.z_axis_label.setText(f"{self.solver.Z_axis:.3f} ± {self.solver.Z_err:.3f}")
             self.a_minor_label.setText(f"{self.solver.a_minor:.3f}")
+
+    def update_optimization_values(self):
+
+        if self.solver is None:
+            self.delta_psi_label.setText("X")
+            self.convergence_label.setText("X")
+            self.iterations_label.setText("X")
+            self.residual_label.setText("X")
+
+        else:
+            delta_psi = self.solver.delta_psi_record[-1]
+            residual = self.solver.residual_record[-1]
+            converged = delta_psi < self.solver.tolerance
+
+            self.delta_psi_label.setText(f"{delta_psi:.3e}")
+            self.convergence_label.setText("True" if converged else "False")
+            self.iterations_label.setText(f"{self.solver.total_iteration}")
+            self.residual_label.setText(f"{residual:.3e}")
 
     def build_ui(self):
 
@@ -190,6 +212,51 @@ class EquilibriumPage(QWidget):
         optimization_line.setObjectName("axisLine")
         layout.addWidget(optimization_line)
 
+        # -------------------------------------------------
+        # Optimization values
+        # -------------------------------------------------
+        optimization_grid = QGridLayout()
+        optimization_grid.setContentsMargins(0, 0, 0, 0)
+        optimization_grid.setHorizontalSpacing(12)
+        optimization_grid.setVerticalSpacing(6)
+
+        # Left column: labels
+        optimization_grid.addWidget(QLabel("|Δψ|"), 0, 0)
+        optimization_grid.addWidget(QLabel("Convergence"), 1, 0)
+        optimization_grid.addWidget(QLabel("# iterations"), 2, 0)
+        optimization_grid.addWidget(QLabel("Residual"), 3, 0)
+
+        # Right column: values
+        self.delta_psi_label = QLabel("X")
+        self.convergence_label = QLabel("X")
+        self.iterations_label = QLabel("X")
+        self.residual_label = QLabel("X")
+
+        for value_label in (
+            self.delta_psi_label,
+            self.convergence_label,
+            self.iterations_label,
+            self.residual_label,
+        ):
+            value_label.setAlignment(
+                Qt.Alignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                )
+            )
+
+        optimization_grid.addWidget(self.delta_psi_label, 0, 1)
+        optimization_grid.addWidget(self.convergence_label, 1, 1)
+        optimization_grid.addWidget(self.iterations_label, 2, 1)
+        optimization_grid.addWidget(self.residual_label, 3, 1)
+
+        # Push value column to the right edge
+        optimization_grid.setColumnStretch(0, 0)
+        optimization_grid.setColumnStretch(1, 1)
+
+        layout.addLayout(optimization_grid)
+
+        self.update_optimization_values()
+
         layout.addStretch()
 
         return sidebar
@@ -290,7 +357,7 @@ class EquilibriumPage(QWidget):
             figure.clear()
             ax = figure.add_subplot(111)
 
-            draw_contourf(ax, (self.solver.grid.R, self.solver.grid.Z, values), contour_label)
+            draw_contourf(ax, (self.solver.grid.R, self.solver.grid.Z, values), contour_label, solver=self.solver)
 
             canvas.draw_idle()
 
@@ -305,7 +372,7 @@ class EquilibriumPage(QWidget):
             (self.delta_canvas, self.delta_figure,
              self.solver.delta_psi_record, "Delta convergence", r"$\Delta$"),
             (self.residual_canvas, self.residual_figure,
-             self.solver.residual_record, "Residual convergence", "Residual"),
+             self.solver.residual_record, "Residual convergence", "Residual2"),
         )
 
         for canvas, figure, history, title, ylabel in convergence_plots:
