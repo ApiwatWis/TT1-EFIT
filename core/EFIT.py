@@ -708,8 +708,8 @@ class EFIT:
         return history_dict
     
     def cal_psi_edge(self):
-        psi_total = self.psi_i_plasma + self.psi_coils
-        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), psi_total)
+        # self.psi_i_plasma = self.psi_i_plasma + self.psi_coils
+        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_i_plasma)
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
         self.psi_edge = np.min(psi_at_limiter)  
         return self.psi_edge        
@@ -780,7 +780,7 @@ class EFIT:
         self._find_axis(
             second_hist
         )
-
+        self.psi_edge = self.cal_psi_edge()
         # -------------------------------------------------
         # Calculate uncertainties (location, current, flux)
         # -------------------------------------------------
