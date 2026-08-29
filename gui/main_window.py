@@ -314,6 +314,10 @@ class MainWindow(QMainWindow):
             self.load_reconstruction
         )
 
+        layout.addWidget(
+            self.load_button
+        )
+
         # -------------------------------------------------
         # Import
         # -------------------------------------------------
@@ -323,10 +327,6 @@ class MainWindow(QMainWindow):
 
         # Functionality will be added later
         layout.addWidget(self.import_button)
-
-        layout.addWidget(
-            self.load_button
-        )
 
         # -------------------------------------------------
         # Export
@@ -465,7 +465,7 @@ class MainWindow(QMainWindow):
                --------------------------------------------- */
 
             #exportButton {
-                min-width: 170px;
+                min-width: 0px;
             }
 
 
