@@ -1,3 +1,5 @@
+import numpy as np
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QWidget,
@@ -11,27 +13,43 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
 )
 
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 
-# -----------------------------------------------------------
-# Signal names shown in the picker.
-#
-# These are placeholders for now — just strings for the UI.
-# Wiring them up to real solver attributes is a later step,
-# once we've confirmed the exact accessor for each one.
-# -----------------------------------------------------------
-SIGNAL_NAMES = [
+from core.weight import calc_sigma_preshot
+
+
+# ===========================================================
+# SIGNAL DEFINITIONS
+# ===========================================================
+
+DISPLACEMENT_SIGNALS = (
     "R_axis",
     "Z_axis",
     "a_minor",
-    "Ip",
-    *(f'GBP{i+1}T' for i in range(12)),
-    *(f'GBP{i+1}N' for i in range(12)),
-    *(f'flux_loops{i+1}' for i in range(5)),
-    "beta_p",
-]
+)
 
-MIN_SIGNALS = 1
+DIAGNOSTIC_SIGNALS = (
+    *(f"flux_loops{i + 1}" for i in range(5)),
+    *(f"GBP{i + 1}T" for i in range(12)),
+    *(f"GBP{i + 1}N" for i in range(12)),
+    "Ip",
+)
+
+ALL_SIGNALS = DISPLACEMENT_SIGNALS + DIAGNOSTIC_SIGNALS
+
+MIN_SIGNALS = 3
 MAX_SIGNALS = 6
+
+
+# ===========================================================
+# ERROR SIGNAL MAPPING
+# ===========================================================
+
+ERROR_SIGNALS = {
+    "R_axis": "R_err",
+    "Z_axis": "Z_err",
+}
 
 
 class TimeSeriesPage(QWidget):
@@ -41,25 +59,42 @@ class TimeSeriesPage(QWidget):
 
         self.solver = solver
 
-        # Which signals are currently checked in the picker.
-        # Starts with the first four so the layout has something
-        # to show immediately.
-        self.selected_signals = [
-            "R_axis", "Z_axis", "a_minor"
-        ]
+        self.selected_signals = list(
+            ALL_SIGNALS[:MIN_SIGNALS]
+        )
+
+        self.axes = {}
+        self.lines = {}
+        self.cursor_lines = []
 
         self.build_ui()
 
     # =====================================================
-    # SOLVER
+    # SOLVER / RUN
     # =====================================================
 
-    def set_solver(self, solver):
+    def set_solver(self, solver, time_step):
         """
-        Store the solver reference. No reconstruction runs here —
-        the time series page doesn't compute anything yet.
+        Store the solver, run the reconstruction, and update
+        the time-series plots.
         """
+
         self.solver = solver
+
+        self.solver.set_sigma(
+            calc_sigma_preshot(self.solver)[0]
+        )
+
+        self.solver.series_reconstruction(
+            time_step=float(time_step),
+            save_QEDSK=self.save_contour_checkbox.isChecked(),
+        )
+
+        # Rebuild axes because the solver may have changed.
+        self._rebuild_axes()
+
+        self.update_plots()
+        self._update_discharge_parameters()
 
     # =====================================================
     # UI
@@ -68,189 +103,1076 @@ class TimeSeriesPage(QWidget):
     def build_ui(self):
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+
+        layout.setContentsMargins(
+            0,
+            0,
+            0,
+            0,
+        )
+
+        # -------------------------------------------------
+        # Sidebar
+        # -------------------------------------------------
 
         layout.addWidget(
             self.create_sidebar()
         )
 
+        # -------------------------------------------------
+        # Main plot area
+        # -------------------------------------------------
+
         self.main_layout = QVBoxLayout()
 
         layout.addLayout(
             self.main_layout,
-            stretch=1
+            stretch=1,
         )
 
-        self._rebuild_plot_panels()
+        self._build_plot_canvas()
 
-    # -----------------------------------------------------
+    # =====================================================
     # SIDEBAR
-    # -----------------------------------------------------
+    # =====================================================
 
     def create_sidebar(self):
 
         sidebar = QWidget()
-        sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(240)
 
-        layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
+        sidebar.setObjectName(
+            "sidebar"
+        )
+
+        sidebar.setFixedWidth(
+            240
+        )
+
+        layout = QVBoxLayout(
+            sidebar
+        )
+
+        layout.setContentsMargins(
+            16,
+            16,
+            16,
+            16,
+        )
+
+        layout.setSpacing(
+            10
+        )
 
         # -------------------------------------------------
-        # Save contour toggle
+        # Save contour
         # -------------------------------------------------
 
         self.save_contour_checkbox = QCheckBox(
             "Save contour at each time step"
         )
-        layout.addWidget(self.save_contour_checkbox)
+
+        layout.addWidget(
+            self.save_contour_checkbox
+        )
 
         # -------------------------------------------------
         # Discharge parameters
         # -------------------------------------------------
 
-        discharge_title = QLabel("DISCHARGE PARAMETERS")
-        discharge_title.setObjectName("sectionTitle")
-        layout.addWidget(discharge_title)
+        discharge_title = QLabel(
+            "DISCHARGE PARAMETERS"
+        )
+
+        discharge_title.setObjectName(
+            "sectionTitle"
+        )
+
+        layout.addWidget(
+            discharge_title
+        )
 
         discharge_line = QFrame()
-        discharge_line.setFrameShape(QFrame.Shape.HLine)
-        discharge_line.setFrameShadow(QFrame.Shadow.Plain)
-        discharge_line.setObjectName("axisLine")
-        layout.addWidget(discharge_line)
+
+        discharge_line.setFrameShape(
+            QFrame.Shape.HLine
+        )
+
+        discharge_line.setFrameShadow(
+            QFrame.Shadow.Plain
+        )
+
+        discharge_line.setObjectName(
+            "axisLine"
+        )
+
+        layout.addWidget(
+            discharge_line
+        )
 
         discharge_grid = QGridLayout()
-        discharge_grid.setContentsMargins(0, 0, 0, 0)
-        discharge_grid.setHorizontalSpacing(12)
-        discharge_grid.setVerticalSpacing(6)
 
-        discharge_grid.addWidget(QLabel("Peak Ip"), 0, 0)
-        discharge_grid.addWidget(QLabel("Duration"), 1, 0)
-        discharge_grid.addWidget(QLabel("<β_p>"), 2, 0)
+        discharge_grid.setContentsMargins(
+            0,
+            0,
+            0,
+            0,
+        )
 
-        self.peak_ip_label = QLabel("X")
-        self.duration_label = QLabel("X")
-        self.avg_beta_p_label = QLabel("X")
+        discharge_grid.setHorizontalSpacing(
+            12
+        )
 
-        for value_label in (
-            self.peak_ip_label,
-            self.duration_label,
-            self.avg_beta_p_label,
-        ):
-            value_label.setAlignment(
-                Qt.Alignment(
-                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-                )
+        discharge_grid.setVerticalSpacing(
+            6
+        )
+
+        # Peak Ip
+        discharge_grid.addWidget(
+            QLabel("Peak Ip [A]"),
+            0,
+            0,
+        )
+
+        self.peak_ip_label = QLabel(
+            "X"
+        )
+
+        self.peak_ip_label.setAlignment(
+            Qt.Alignment(
+                Qt.AlignmentFlag.AlignRight
+                | Qt.AlignmentFlag.AlignVCenter
             )
+        )
 
-        discharge_grid.addWidget(self.peak_ip_label, 0, 1)
-        discharge_grid.addWidget(self.duration_label, 1, 1)
-        discharge_grid.addWidget(self.avg_beta_p_label, 2, 1)
+        discharge_grid.addWidget(
+            self.peak_ip_label,
+            0,
+            1,
+        )
 
-        discharge_grid.setColumnStretch(0, 0)
-        discharge_grid.setColumnStretch(1, 1)
+        # Duration
+        discharge_grid.addWidget(
+            QLabel("Duration [s]"),
+            1,
+            0,
+        )
 
-        layout.addLayout(discharge_grid)
+        self.duration_label = QLabel(
+            "X"
+        )
+
+        self.duration_label.setAlignment(
+            Qt.Alignment(
+                Qt.AlignmentFlag.AlignRight
+                | Qt.AlignmentFlag.AlignVCenter
+            )
+        )
+
+        discharge_grid.addWidget(
+            self.duration_label,
+            1,
+            1,
+        )
+
+        discharge_grid.setColumnStretch(
+            0,
+            0,
+        )
+
+        discharge_grid.setColumnStretch(
+            1,
+            1,
+        )
+
+        layout.addLayout(
+            discharge_grid
+        )
 
         # -------------------------------------------------
         # Signal picker
         # -------------------------------------------------
 
-        signals_title = QLabel(f"SIGNALS ({MIN_SIGNALS}-{MAX_SIGNALS})")
-        signals_title.setObjectName("sectionTitle")
-        layout.addWidget(signals_title)
+        signals_title = QLabel(
+            f"SIGNALS ({MIN_SIGNALS}-{MAX_SIGNALS})"
+        )
+
+        signals_title.setObjectName(
+            "sectionTitle"
+        )
+
+        layout.addWidget(
+            signals_title
+        )
 
         signals_line = QFrame()
-        signals_line.setFrameShape(QFrame.Shape.HLine)
-        signals_line.setFrameShadow(QFrame.Shadow.Plain)
-        signals_line.setObjectName("axisLine")
-        layout.addWidget(signals_line)
+
+        signals_line.setFrameShape(
+            QFrame.Shape.HLine
+        )
+
+        signals_line.setFrameShadow(
+            QFrame.Shadow.Plain
+        )
+
+        signals_line.setObjectName(
+            "axisLine"
+        )
+
+        layout.addWidget(
+            signals_line
+        )
 
         self.signal_list = QListWidget()
-        self.signal_list.setFixedHeight(180)
 
-        for name in SIGNAL_NAMES:
-            item = QListWidgetItem(name)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        self.signal_list.setFixedHeight(
+            220
+        )
+
+        for name in ALL_SIGNALS:
+
+            item = QListWidgetItem(
+                name
+            )
+
+            item.setFlags(
+                item.flags()
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+
             item.setCheckState(
                 Qt.CheckState.Checked
                 if name in self.selected_signals
                 else Qt.CheckState.Unchecked
             )
-            self.signal_list.addItem(item)
+
+            self.signal_list.addItem(
+                item
+            )
 
         self.signal_list.itemChanged.connect(
             self._on_signal_selection_changed
         )
 
-        layout.addWidget(self.signal_list)
+        layout.addWidget(
+            self.signal_list
+        )
 
         layout.addStretch()
 
         return sidebar
 
-    def _on_signal_selection_changed(self, changed_item):
+    # =====================================================
+    # SIGNAL SELECTION
+    # =====================================================
+
+    def _on_signal_selection_changed(
+        self,
+        changed_item,
+    ):
 
         checked = [
             self.signal_list.item(i).text()
-            for i in range(self.signal_list.count())
-            if self.signal_list.item(i).checkState() == Qt.CheckState.Checked
+            for i in range(
+                self.signal_list.count()
+            )
+            if (
+                self.signal_list.item(i)
+                .checkState()
+                == Qt.CheckState.Checked
+            )
         ]
 
-        # Enforce the 4-6 selection bound. If this particular edit
-        # pushed the count out of range, revert just this item
-        # without re-triggering this handler recursively.
-        if len(checked) > MAX_SIGNALS or len(checked) < MIN_SIGNALS:
-            self.signal_list.blockSignals(True)
+        # Enforce 4-6 selected signals.
+        if (
+            len(checked) > MAX_SIGNALS
+            or len(checked) < MIN_SIGNALS
+        ):
 
-            if changed_item.checkState() == Qt.CheckState.Checked:
-                changed_item.setCheckState(Qt.CheckState.Unchecked)
+            self.signal_list.blockSignals(
+                True
+            )
+
+            if (
+                changed_item.checkState()
+                == Qt.CheckState.Checked
+            ):
+
+                changed_item.setCheckState(
+                    Qt.CheckState.Unchecked
+                )
+
             else:
-                changed_item.setCheckState(Qt.CheckState.Checked)
 
-            self.signal_list.blockSignals(False)
+                changed_item.setCheckState(
+                    Qt.CheckState.Checked
+                )
+
+            self.signal_list.blockSignals(
+                False
+            )
+
             return
 
         self.selected_signals = checked
 
-        self._rebuild_plot_panels()
+        self._rebuild_axes()
 
-    # -----------------------------------------------------
-    # MAIN AREA (placeholder stacked panels)
-    # -----------------------------------------------------
+        self.update_plots()
 
-    def _rebuild_plot_panels(self):
+    # =====================================================
+    # MATPLOTLIB CANVAS
+    # =====================================================
+
+    def _build_plot_canvas(self):
+
+        self.plot_figure = Figure(
+            figsize=(8, 8),
+            constrained_layout=True,
+        )
+
+        self.plot_canvas = FigureCanvasQTAgg(
+            self.plot_figure
+        )
+
+        self.main_layout.addWidget(
+            self.plot_canvas
+        )
+
+        self._rebuild_axes()
+
+        self.plot_canvas.mpl_connect(
+            "motion_notify_event",
+            self._on_mouse_move,
+        )
+
+    # =====================================================
+    # CREATE / REBUILD AXES
+    # =====================================================
+
+    def _rebuild_axes(self):
         """
-        Rebuild the stacked panels to match the currently selected
-        signals. These are plain placeholders for now — no plotting
-        or solver data yet, just the layout taking shape.
+        Rebuild all stacked subplots.
+
+        R_axis:
+            R_axis + R_err error bars
+            fixed Y range: 0.45 -> 0.85
+            vessel-center horizontal line
+
+        Z_axis:
+            Z_axis + Z_err error bars
+            fixed Y range: -0.2 -> 0.2
+            vessel-center horizontal line
+
+        Diagnostic signals:
+            model + measured + RMSE %
+
+        Other displacement signals:
+            single black .- line
         """
 
-        # Clear out any existing panels
-        while self.main_layout.count():
-            item = self.main_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+        self.plot_figure.clear()
 
-        for name in self.selected_signals:
-            self.main_layout.addWidget(
-                self._placeholder_panel(name)
+        self.axes = {}
+        self.lines = {}
+        self.cursor_lines = []
+
+        n = len(
+            self.selected_signals
+        )
+
+        if n == 0:
+
+            self.plot_canvas.draw_idle()
+
+            return
+
+        shared_ax = None
+
+        for i, name in enumerate(
+            self.selected_signals
+        ):
+
+            # -------------------------------------------------
+            # Create subplot
+            # -------------------------------------------------
+
+            ax = self.plot_figure.add_subplot(
+                n,
+                1,
+                i + 1,
+                sharex=shared_ax,
             )
 
-    def _placeholder_panel(self, label_text):
+            if shared_ax is None:
 
-        frame = QFrame()
-        frame.setFrameShape(QFrame.Box)
-        frame.setMinimumHeight(80)
+                shared_ax = ax
 
-        layout = QVBoxLayout(frame)
-        layout.setContentsMargins(8, 4, 8, 4)
+            # -------------------------------------------------
+            # Labels / ticks
+            # -------------------------------------------------
 
-        label = QLabel(label_text)
-        label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            ax.set_ylabel(
+                name,
+                fontsize=8,
+            )
 
-        layout.addWidget(label)
+            ax.tick_params(
+                labelsize=7
+            )
 
-        return frame
+            if i < n - 1:
+
+                ax.tick_params(
+                    labelbottom=False
+                )
+
+            else:
+
+                ax.set_xlabel(
+                    "Time [s]",
+                    fontsize=8,
+                )
+
+            # =================================================
+            # R_axis / Z_axis
+            # =================================================
+
+            if name in ERROR_SIGNALS:
+
+                container = ax.errorbar(
+                    [],
+                    [],
+                    yerr=[],
+                    fmt=".-",
+                    color="black",
+                    linewidth=1,
+                    markersize=3,
+                    capsize=2,
+                )
+
+                self.lines[name] = {
+                    "type": "errorbar",
+                    "container": container,
+                    "error": ERROR_SIGNALS[name],
+                }
+
+                # -------------------------------------------------
+                # R axis
+                # -------------------------------------------------
+
+                if name == "R_axis":
+
+                    ax.set_ylim(
+                        0.65 - 0.2,
+                        0.65 + 0.2,
+                    )
+
+                    ax.axhline(
+                        0.65,
+                        label="vessel_center",
+                        color="gray",
+                        linestyle="--",
+                        linewidth=1,
+                    )
+
+                # -------------------------------------------------
+                # Z axis
+                # -------------------------------------------------
+
+                elif name == "Z_axis":
+
+                    ax.set_ylim(
+                        -0.2,
+                        0.2,
+                    )
+
+                    ax.axhline(
+                        0.0,
+                        label="vessel_center",
+                        color="gray",
+                        linestyle="--",
+                        linewidth=1,
+                    )
+
+            # =================================================
+            # Diagnostic signal
+            # =================================================
+
+            elif name in DIAGNOSTIC_SIGNALS:
+
+                # -------------------------------------------------
+                # Model
+                # -------------------------------------------------
+
+                (model_line,) = ax.plot(
+                    [],
+                    [],
+                    ".-",
+                    color="black",
+                    linewidth=1,
+                    markersize=3,
+                    label="model",
+                )
+
+                # -------------------------------------------------
+                # Measured
+                # -------------------------------------------------
+
+                (measured_line,) = ax.plot(
+                    [],
+                    [],
+                    ".--",
+                    color="tab:red",
+                    linewidth=1,
+                    markersize=3,
+                    alpha=0.6,
+                    label="measured",
+                )
+
+                # -------------------------------------------------
+                # RMSE legend entry
+                # -------------------------------------------------
+
+                (rmse_line,) = ax.plot(
+                    [],
+                    [],
+                    linestyle="None",
+                    marker=None,
+                    label="RMSE: --",
+                )
+
+                self.lines[name] = {
+                    "type": "diagnostic",
+                    "model": model_line,
+                    "measured": measured_line,
+                    "rmse": rmse_line,
+                }
+
+                ax.legend(
+                    fontsize=6,
+                    loc="upper right",
+                    frameon=False,
+                )
+
+            # =================================================
+            # Other displacement signals
+            # =================================================
+
+            else:
+
+                (line,) = ax.plot(
+                    [],
+                    [],
+                    ".-",
+                    color="black",
+                    linewidth=1,
+                    markersize=3,
+                )
+
+                self.lines[name] = {
+                    "type": "line",
+                    "line": line,
+                }
+
+            # -------------------------------------------------
+            # Store axis
+            # -------------------------------------------------
+
+            self.axes[name] = ax
+
+            # -------------------------------------------------
+            # Mouse cursor
+            # -------------------------------------------------
+
+            cursor = ax.axvline(
+                0,
+                color="grey",
+                linewidth=0.8,
+                alpha=0.0,
+            )
+
+            self.cursor_lines.append(
+                cursor
+            )
+
+        # -----------------------------------------------------
+        # Fixed X-axis range
+        # -----------------------------------------------------
+
+        if self.solver is not None:
+
+            for ax in self.axes.values():
+
+                ax.set_xlim(
+                    self.solver.t1,
+                    self.solver.t2,
+                )
+
+        self.plot_canvas.draw_idle()
+
+    # =====================================================
+    # UPDATE PLOTS
+    # =====================================================
+
+    def update_plots(self):
+        """
+        Update all selected signals.
+
+        X-axis:
+            Fixed to solver.t1 -> solver.t2.
+
+        R_axis:
+            R_err error bars.
+
+        Z_axis:
+            Z_err error bars.
+
+        Diagnostics:
+            Model + measured + RMSE percentage.
+
+        Other displacement signals:
+            Black .- line.
+        """
+
+        if self.solver is None:
+
+            return
+
+        if not hasattr(
+            self.solver,
+            "plasma_disp",
+        ):
+
+            return
+
+        if "time" not in self.solver.plasma_disp:
+
+            return
+
+        time = np.asarray(
+            self.solver.plasma_disp[
+                "time"
+            ]
+        )
+
+        for name in self.selected_signals:
+
+            ax = self.axes.get(
+                name
+            )
+
+            if ax is None:
+
+                continue
+
+            plot_info = self.lines[
+                name
+            ]
+
+            plot_type = plot_info[
+                "type"
+            ]
+
+            # =================================================
+            # R_axis / Z_axis
+            # =================================================
+
+            if plot_type == "errorbar":
+
+                y = np.asarray(
+                    self.solver.plasma_disp[
+                        name
+                    ]
+                )
+
+                error_name = plot_info[
+                    "error"
+                ]
+
+                yerr = np.asarray(
+                    self.solver.plasma_disp[
+                        error_name
+                    ]
+                )
+
+                self._update_errorbar(
+                    plot_info,
+                    time,
+                    y,
+                    yerr,
+                )
+
+                # Do NOT autoscale Y for R_axis / Z_axis.
+                ax.relim()
+
+                ax.autoscale_view(
+                    scalex=False,
+                    scaley=False,
+                )
+
+            # =================================================
+            # Diagnostic
+            # =================================================
+
+            elif plot_type == "diagnostic":
+
+                model = np.asarray(
+                    self.solver.opt_signal[
+                        name
+                    ]
+                )
+
+                measured = np.asarray(
+                    self.solver.plasma_signal[
+                        name
+                    ]
+                )
+
+                # -------------------------------------------------
+                # Model
+                # -------------------------------------------------
+
+                plot_info[
+                    "model"
+                ].set_data(
+                    time,
+                    model,
+                )
+
+                # -------------------------------------------------
+                # Measured
+                # -------------------------------------------------
+
+                plot_info[
+                    "measured"
+                ].set_data(
+                    time,
+                    measured,
+                )
+
+                # -------------------------------------------------
+                # RMSE %
+                # -------------------------------------------------
+
+                rmse_percent = (
+                    self._calculate_rmse_percent(
+                        model,
+                        measured,
+                    )
+                )
+
+                plot_info[
+                    "rmse"
+                ].set_label(
+                    f"RMSE: {rmse_percent:.2f}%"
+                )
+
+                # -------------------------------------------------
+                # Rebuild legend
+                # -------------------------------------------------
+
+                ax.legend(
+                    fontsize=6,
+                    loc="upper right",
+                    frameon=False,
+                )
+
+                ax.relim()
+
+                ax.autoscale_view(
+                    scalex=False,
+                    scaley=True,
+                )
+
+            # =================================================
+            # Other displacement signals
+            # =================================================
+
+            elif plot_type == "line":
+
+                y = np.asarray(
+                    self.solver.plasma_disp[
+                        name
+                    ]
+                )
+
+                plot_info[
+                    "line"
+                ].set_data(
+                    time,
+                    y,
+                )
+
+                ax.relim()
+
+                ax.autoscale_view(
+                    scalex=False,
+                    scaley=True,
+                )
+
+            # -------------------------------------------------
+            # X-axis always fixed.
+            # -------------------------------------------------
+
+            ax.set_xlim(
+                self.solver.t1,
+                self.solver.t2,
+            )
+
+        self.plot_canvas.draw_idle()
+
+    # =====================================================
+    # RMSE CALCULATION
+    # =====================================================
+
+    @staticmethod
+    def _calculate_rmse_percent(
+        model,
+        measured,
+    ):
+        """
+        Calculate RMSE percentage relative to the measured
+        signal RMS.
+
+        RMSE:
+            sqrt(mean((model - measured)^2))
+
+        Measured RMS:
+            sqrt(mean(measured^2))
+
+        RMSE %:
+            RMSE / measured_RMS * 100
+        """
+
+        model = np.asarray(
+            model,
+            dtype=float,
+        )
+
+        measured = np.asarray(
+            measured,
+            dtype=float,
+        )
+
+        if model.size == 0 or measured.size == 0:
+
+            return np.nan
+
+        if model.shape != measured.shape:
+
+            raise ValueError(
+                "Model and measured signals must "
+                "have the same shape for RMSE calculation."
+            )
+
+        # -------------------------------------------------
+        # RMSE
+        # -------------------------------------------------
+
+        rmse = np.sqrt(
+            np.mean(
+                (model - measured) ** 2
+            )
+        )
+
+        # -------------------------------------------------
+        # Measured RMS
+        # -------------------------------------------------
+
+        measured_rms = np.sqrt(
+            np.mean(
+                measured ** 2
+            )
+        )
+
+        # -------------------------------------------------
+        # Prevent division by zero.
+        # -------------------------------------------------
+
+        if measured_rms == 0:
+
+            return np.nan
+
+        return (
+            rmse
+            / measured_rms
+        ) * 100.0
+
+    # =====================================================
+    # ERRORBAR UPDATE
+    # =====================================================
+
+    @staticmethod
+    def _update_errorbar(
+        plot_info,
+        x,
+        y,
+        yerr,
+    ):
+        """
+        Update an existing Matplotlib errorbar.
+        """
+
+        container = plot_info[
+            "container"
+        ]
+
+        # -------------------------------------------------
+        # Main line / markers
+        # -------------------------------------------------
+
+        data_line = container.lines[0]
+
+        if data_line is not None:
+
+            data_line.set_data(
+                x,
+                y,
+            )
+
+        # -------------------------------------------------
+        # Error-bar caps
+        # -------------------------------------------------
+
+        caplines = container.lines[1]
+
+        for capline in caplines:
+
+            capline.set_data(
+                x,
+                y,
+            )
+
+        # -------------------------------------------------
+        # Error-bar vertical segments
+        # -------------------------------------------------
+
+        barlinecols = container.lines[2]
+
+        if barlinecols:
+
+            bar_collection = barlinecols[0]
+
+            segments = np.stack(
+                (
+                    np.column_stack(
+                        (
+                            x,
+                            y - yerr,
+                        )
+                    ),
+                    np.column_stack(
+                        (
+                            x,
+                            y + yerr,
+                        )
+                    ),
+                ),
+                axis=1,
+            )
+
+            bar_collection.set_segments(
+                segments
+            )
+
+    # =====================================================
+    # MOUSE CURSOR
+    # =====================================================
+
+    def _on_mouse_move(
+        self,
+        event,
+    ):
+
+        if event.inaxes not in self.axes.values():
+
+            for cursor in self.cursor_lines:
+
+                cursor.set_alpha(
+                    0.0
+                )
+
+            self.plot_canvas.draw_idle()
+
+            return
+
+        if event.xdata is None:
+
+            return
+
+        for cursor in self.cursor_lines:
+
+            cursor.set_xdata(
+                [
+                    event.xdata,
+                    event.xdata,
+                ]
+            )
+
+            cursor.set_alpha(
+                0.6
+            )
+
+        self.plot_canvas.draw_idle()
+
+    # =====================================================
+    # DISCHARGE PARAMETERS
+    # =====================================================
+
+    def _update_discharge_parameters(self):
+
+        if (
+            self.solver is None
+            or not hasattr(
+                self.solver,
+                "plasma_disp",
+            )
+        ):
+
+            return
+
+        time = np.asarray(
+            self.solver.plasma_disp[
+                "time"
+            ]
+        )
+
+        # -------------------------------------------------
+        # Peak Ip
+        # -------------------------------------------------
+
+        if (
+            hasattr(
+                self.solver,
+                "plasma_signal",
+            )
+            and "Ip"
+            in self.solver.plasma_signal
+        ):
+
+            ip_array = np.asarray(
+                self.solver.plasma_signal[
+                    "Ip"
+                ]
+            )
+
+            if ip_array.size:
+
+                self.peak_ip_label.setText(
+                    f"{np.max(np.abs(ip_array)):.3e}"
+                )
+
+        # -------------------------------------------------
+        # Duration
+        # -------------------------------------------------
+
+        if time.size:
+
+            duration = (
+                time[-1]
+                - time[0]
+            )
+
+            self.duration_label.setText(
+                f"{duration:.4f}"
+            )

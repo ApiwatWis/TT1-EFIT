@@ -84,6 +84,10 @@ class MainWindow(QMainWindow):
             stretch=1
         )
 
+        # setChecked(True) above doesn't emit clicked, so the toolbar
+        # field visibility needs to be set explicitly for the initial mode
+        self.set_mode(self.equilibrium_page)
+
     # =====================================================
     # MODE SELECTOR
     # =====================================================
@@ -181,8 +185,9 @@ class MainWindow(QMainWindow):
 
     def set_mode(self, page):
         """
-        Switch the visible page and show/hide the toolbar's Time
-        field, since only the single-time-step page needs it.
+        Switch the visible page and show/hide the toolbar fields
+        that are only relevant to one mode: Time for single time
+        step, Time step for time series.
         """
 
         self.stack.setCurrentWidget(page)
@@ -191,6 +196,9 @@ class MainWindow(QMainWindow):
 
         self.time_label.setVisible(is_single_step)
         self.time_edit.setVisible(is_single_step)
+
+        self.time_step_label.setVisible(not is_single_step)
+        self.time_step_edit.setVisible(not is_single_step)
 
     def load_reconstruction(self):
 
@@ -212,10 +220,12 @@ class MainWindow(QMainWindow):
             )
 
         else:
-            # Time series has no single time to reconstruct at —
-            # it just receives the solver, and the discharge run
-            # is a separate, deliberate action from its own sidebar
-            self.time_series_page.set_solver(self.solver)
+            # Time series runs the full discharge reconstruction
+            # immediately, using the toolbar's Time step value
+            self.time_series_page.set_solver(
+                self.solver,
+                self.time_step_edit.text()
+            )
 
     # =====================================================
     # TOP TOOLBAR
@@ -267,6 +277,22 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(
             self.time_edit
+        )
+
+        # -------------------------------------------------
+        # Time step (time series mode only)
+        # -------------------------------------------------
+
+        self.time_step_label = QLabel("Time step")
+
+        layout.addWidget(
+            self.time_step_label
+        )
+
+        self.time_step_edit = QLineEdit("0.002")
+
+        layout.addWidget(
+            self.time_step_edit
         )
 
         # Push buttons to the right
@@ -494,25 +520,6 @@ class MainWindow(QMainWindow):
                 border: 1px solid #d5d5d5;
 
                 font-size: 12px;
-            }
-
-
-            /* ---------------------------------------------
-               Progress bar (time series sidebar)
-               --------------------------------------------- */
-
-            QProgressBar {
-                background: white;
-
-                border: 1px solid #d5d5d5;
-
-                text-align: center;
-
-                font-size: 11px;
-            }
-
-            QProgressBar::chunk {
-                background: #202020;
             }
 
         """)
