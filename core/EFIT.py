@@ -715,23 +715,17 @@ class EFIT:
         return self.psi_edge        
 
     def series_reconstruction(self, time_step=2e-3, save_QEDSK=False):
+        # calculate discharge time and end
         t1, t2 = self.tt1.get_discharge_time()
         time_series = np.arange(t1,t2,time_step)
 
         # plasma displacement result
-        param_name = [
+        disp_quantity = (
             'R_axis', 'Z_axis', 'a_minor',
             'R_err', 'Z_err',
             'beta',
-            ]
-        
-        self.series_result = {}
+        )
 
-        for name in param_name:
-            self.series_result[name] = np.empty(len(time_series)) 
-        self.series_result['time'] = time_series
-
-        # signal optimization result
         signal_names = (
             *(f"flux_loops{i+1}" for i in range(5)),
             *(f"GBP{i+1}T" for i in range(12)),
@@ -739,6 +733,7 @@ class EFIT:
             "Ip",
         )
 
+        plasma_disp = np.empty((len(time_series), len(disp_quantity)))
         opt_signal = np.empty((len(time_series), len(signal_names)))
         plasma_signal = np.empty_like(opt_signal)
 
@@ -753,17 +748,7 @@ class EFIT:
 
             # Record results
 
-            # plasma displacement
-            self.series_result['R_axis'].append(self.R_axis)
-            self.series_result['Z_axis'].append(self.Z_axis)
-            self.series_result['a_minor'].append(self.a_minor)
-
-            self.series_result['R_err'].append(self.R_err)
-            self.series_result['Z_err'].append(self.Z_err)
-
-            self.series_result['beta'].append(self.beta)
-
-            # signal
+            plasma_disp[i] = [self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, self.beta]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
 
@@ -771,10 +756,14 @@ class EFIT:
             self.J_phi_scaled_init = self.J_phi_scaled
 
         # convert signal to dict
-        self.opt_signal = {name: signal for name, signal in zip(signal_names, opt_signal.T)}
-        self.plasma_signal = {name: signal for name, signal in zip(signal_names, plasma_signal.T)}
+        def cvt_dict_helper(keys, values):
+            d = {name: signal for name, signal in zip(keys, values.T)}
+            d['time'] = time_series
+            return d
 
-        for d in (self.opt_signal, self.plasma_signal): d['time'] = time_series
+        self.plasma_disp = cvt_dict_helper(disp_quantity, plasma_disp)
+        self.opt_signal = cvt_dict_helper(signal_names, opt_signal)
+        self.plasma_signal = cvt_dict_helper(signal_names, plasma_signal)
 
         return
 

@@ -289,6 +289,7 @@ class PlasmaModel:
         return sigma_pressure
 
     def calc_beta_poloidal(self, pressure_mesh, grid, Ip, a_minor):
+        a_minor += 1e-10 ## safeguard zero division
         dA = grid.dr * grid.dz
 
         weights = grid.R * dA
