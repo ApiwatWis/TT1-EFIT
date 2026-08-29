@@ -7,9 +7,9 @@ import pickle
 
 from scipy import interpolate as interp
 from typing import Callable
+from freeqdsk import geqdsk
 
 from data_io.tt1_data_handling import TT1Machine
-
 from core.green_matrix import GreenMatrixGenerator
 from core.equilibrium_grid import EquilibriumGrid
 from reconstruction.plasma_model import PlasmaModel
@@ -1055,6 +1055,47 @@ class EFIT:
 
                 self.R_err = 0
                 self.Z_err = 0
+
+    def save_geqdsk(self):
+        gfile = geqdsk.GEQDSKFile(
+            comment='T-FIT', shot=self.tt1.shot,
+            nx = self.grid.nr, ny = self.grid.nz,
+            rdim = self.grid.r_max - self.grid.r_min, 
+            zdim = self.grid.z_max - self.grid.z_min, 
+            rcentr = 0.0, rleft = self.grid.r_min, 
+            zmid = (self.grid.z_min + self.grid.z_max ) / 2,
+            rmagx = self.R_axis, zmagx = self.Z_axis,
+            simagx = None, sibdry = None,
+            bcentr = None,
+            cpasma = self.snapshot['Ip'][0],
+            fpol = None,
+            pres = None,
+            ffprime = None,
+            pprime = None,
+            psi = self.psi_total,
+            qpsi = None,
+            nbdry = None,
+            nlim = None,
+            rbdry = None,
+            zbdry = None,
+            rlim = None,
+            zlim = None
+        )
+
+        filename = os.path.join(
+            'GEQDSK',
+            f'GEQDSK_{self.tt1.shot}_{self._current_time:.3f}'
+        )
+        with open(filename, 'w') as fh:
+            geqdsk.write(
+                data=gfile,
+                fh=fh,
+                shot=self.tt1.shot,
+                time=self._current_time,
+                )
+        
+        return
+
 
 if __name__ == "__main__":
     # quick tests
