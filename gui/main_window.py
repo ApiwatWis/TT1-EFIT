@@ -314,6 +314,16 @@ class MainWindow(QMainWindow):
             self.load_reconstruction
         )
 
+        # -------------------------------------------------
+        # Import
+        # -------------------------------------------------
+
+        self.import_button = QPushButton("Import")
+        self.import_button.setObjectName("importButton")
+
+        # Functionality will be added later
+        layout.addWidget(self.import_button)
+
         layout.addWidget(
             self.load_button
         )
