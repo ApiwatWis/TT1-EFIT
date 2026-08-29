@@ -7,9 +7,11 @@ from PySide6.QtWidgets import (
     QPushButton,
     QLineEdit,
     QButtonGroup,
+    QStackedWidget,
 )
 
 from gui.pages.equilibrium_page import EquilibriumPage
+from gui.pages.time_series_page import TimeSeriesPage
 from core.EFIT import EFIT
 
 
@@ -64,12 +66,21 @@ class MainWindow(QMainWindow):
         # Main content
         # -------------------------------------------------
 
-        self.page = EquilibriumPage(
+        self.equilibrium_page = EquilibriumPage(
             solver=self.solver
         )
 
+        self.time_series_page = TimeSeriesPage(
+            solver=self.solver
+        )
+
+        self.stack = QStackedWidget()
+
+        self.stack.addWidget(self.equilibrium_page)
+        self.stack.addWidget(self.time_series_page)
+
         main_layout.addWidget(
-            self.page,
+            self.stack,
             stretch=1
         )
 
@@ -142,6 +153,14 @@ class MainWindow(QMainWindow):
             True
         )
 
+        self.single_step_button.clicked.connect(
+            lambda: self.set_mode(self.equilibrium_page)
+        )
+
+        self.time_series_button.clicked.connect(
+            lambda: self.set_mode(self.time_series_page)
+        )
+
         # -------------------------------------------------
         # Layout
         # -------------------------------------------------
@@ -160,7 +179,20 @@ class MainWindow(QMainWindow):
 
         return layout
 
-    def load_reconstruction(self, time_edit):
+    def set_mode(self, page):
+        """
+        Switch the visible page and show/hide the toolbar's Time
+        field, since only the single-time-step page needs it.
+        """
+
+        self.stack.setCurrentWidget(page)
+
+        is_single_step = (page is self.equilibrium_page)
+
+        self.time_label.setVisible(is_single_step)
+        self.time_edit.setVisible(is_single_step)
+
+    def load_reconstruction(self):
 
         shot = int(self.shot_edit.text())
         run = int(self.run_edit.text())
@@ -170,7 +202,20 @@ class MainWindow(QMainWindow):
             run=run
         )
 
-        self.page.set_solver(self.solver, time_edit)
+        current_page = self.stack.currentWidget()
+
+        if current_page is self.equilibrium_page:
+            # Single time step reconstructs immediately at the given time
+            self.equilibrium_page.set_solver(
+                self.solver,
+                self.time_edit.text()
+            )
+
+        else:
+            # Time series has no single time to reconstruct at —
+            # it just receives the solver, and the discharge run
+            # is a separate, deliberate action from its own sidebar
+            self.time_series_page.set_solver(self.solver)
 
     # =====================================================
     # TOP TOOLBAR
@@ -212,8 +257,10 @@ class MainWindow(QMainWindow):
         # Time
         # -------------------------------------------------
 
+        self.time_label = QLabel("Time")
+
         layout.addWidget(
-            QLabel("Time")
+            self.time_label
         )
 
         self.time_edit = QLineEdit("0.284")
@@ -238,9 +285,7 @@ class MainWindow(QMainWindow):
         )
 
         self.load_button.clicked.connect(
-            lambda: self.load_reconstruction(
-                self.time_edit.text()
-            )
+            self.load_reconstruction
         )
 
         layout.addWidget(
@@ -436,6 +481,38 @@ class MainWindow(QMainWindow):
 
                 min-height: 1px;
                 max-height: 1px;
+            }
+
+
+            /* ---------------------------------------------
+               Signal list (time series sidebar)
+               --------------------------------------------- */
+
+            QListWidget {
+                background: white;
+
+                border: 1px solid #d5d5d5;
+
+                font-size: 12px;
+            }
+
+
+            /* ---------------------------------------------
+               Progress bar (time series sidebar)
+               --------------------------------------------- */
+
+            QProgressBar {
+                background: white;
+
+                border: 1px solid #d5d5d5;
+
+                text-align: center;
+
+                font-size: 11px;
+            }
+
+            QProgressBar::chunk {
+                background: #202020;
             }
 
         """)
