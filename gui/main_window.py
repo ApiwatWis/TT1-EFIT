@@ -8,7 +8,14 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QButtonGroup,
     QStackedWidget,
+    QFileDialog,
+    QMessageBox,
+    QDialog,
+    QFormLayout,
+    QDialogButtonBox,
 )
+from pathlib import Path
+import shutil
 
 from gui.pages.equilibrium_page import EquilibriumPage
 from gui.pages.time_series_page import TimeSeriesPage
@@ -29,6 +36,103 @@ class MainWindow(QMainWindow):
         self.build_ui()
         self.apply_style()
 
+    def import_imas_files(self):
+        """Import IMAS files into data_io/exp_data/<shot>/<run>/."""
+
+        # -----------------------------
+        # Shot / Run dialog
+        # -----------------------------
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Import IMAS Data")
+
+        layout = QFormLayout(dialog)
+
+        shot_edit = QLineEdit()
+        run_edit = QLineEdit()
+
+        layout.addRow("Shot Number:", shot_edit)
+        layout.addRow("Run Number:", run_edit)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.Ok | QDialogButtonBox.Cancel
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+
+        if dialog.exec() != QDialog.Accepted:
+            return
+
+        shot = shot_edit.text().strip()
+        run = run_edit.text().strip()
+
+        if not shot or not run:
+            QMessageBox.warning(
+                self,
+                "Missing Information",
+                "Please enter both Shot Number and Run Number."
+            )
+            return
+
+        # -----------------------------
+        # Select IMAS files
+        # -----------------------------
+        source_files, _ = QFileDialog.getOpenFileNames(
+            self,
+            "Select IMAS Data Files",
+            "",
+            "All Files (*)"
+        )
+
+        if not source_files:
+            return
+
+        # -----------------------------
+        # Destination folder
+        # -----------------------------
+        project_root = Path(__file__).resolve().parents[1]
+
+        destination = (
+            project_root /
+            "data_io" /
+            "exp_data" /
+            shot /
+            run
+        )
+
+        try:
+            if destination.exists():
+                reply = QMessageBox.question(
+                    self,
+                    "Overwrite Existing Data?",
+                    f"Experimental data for Shot {shot}, Run {run} already exists.\n\n"
+                    "Do you want to replace it?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+
+                if reply == QMessageBox.No:
+                    return
+
+                shutil.rmtree(destination)
+
+            destination.mkdir(parents=True, exist_ok=True)
+
+            for file in source_files:
+                shutil.copy2(file, destination)
+
+            QMessageBox.information(
+                self,
+                "Import Complete",
+                f"{len(source_files)} files imported successfully."
+            )
+
+        except Exception as e:
+            QMessageBox.critical(
+                self,
+                "Import Failed",
+                str(e)
+            )
 
     def build_ui(self):
 
@@ -324,8 +428,8 @@ class MainWindow(QMainWindow):
 
         self.import_button = QPushButton("Import")
         self.import_button.setObjectName("importButton")
+        self.import_button.clicked.connect(self.import_imas_files)
 
-        # Functionality will be added later
         layout.addWidget(self.import_button)
 
         # -------------------------------------------------
