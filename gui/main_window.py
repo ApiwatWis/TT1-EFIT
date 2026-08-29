@@ -371,13 +371,13 @@ class MainWindow(QMainWindow):
         # Time
         # -------------------------------------------------
 
-        self.time_label = QLabel("Time")
+        self.time_label = QLabel("Time [s]")
 
         layout.addWidget(
             self.time_label
         )
 
-        self.time_edit = QLineEdit("0.284")
+        self.time_edit = QLineEdit("0.360")
 
         layout.addWidget(
             self.time_edit
@@ -387,7 +387,7 @@ class MainWindow(QMainWindow):
         # Time step (time series mode only)
         # -------------------------------------------------
 
-        self.time_step_label = QLabel("Time step")
+        self.time_step_label = QLabel("Time step [s]")
 
         layout.addWidget(
             self.time_step_label

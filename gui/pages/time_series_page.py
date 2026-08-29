@@ -36,6 +36,16 @@ DIAGNOSTIC_SIGNALS = (
     "Ip",
 )
 
+SIGNAL_UNITS = {
+    'R_axis': 'm',
+    'Z_axis': 'm',
+    'a_minor': 'm',
+    **{f"flux_loops{i+1}": "Wb" for i in range(5)},
+    **{f"GBP{i+1}T": "T" for i in range(12)},
+    **{f"GBP{i+1}N": "T" for i in range(12)},
+    "Ip": "A",
+}
+
 ALL_SIGNALS = DISPLACEMENT_SIGNALS + DIAGNOSTIC_SIGNALS
 
 MIN_SIGNALS = 3
@@ -511,8 +521,12 @@ class TimeSeriesPage(QWidget):
             # Labels / ticks
             # -------------------------------------------------
 
+            unit = SIGNAL_UNITS.get(name)
+
+            ylabel = f"{name}\n[{unit}]" if unit else name
+
             ax.set_ylabel(
-                name,
+                ylabel,
                 fontsize=8,
             )
 
