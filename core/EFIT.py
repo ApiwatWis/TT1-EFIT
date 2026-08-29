@@ -714,20 +714,46 @@ class EFIT:
         self.psi_edge = np.max(psi_at_limiter)  
         return self.psi_edge        
 
-    def series_reconstruction(self, time_step=2e-3):
+    def series_reconstruction(self, time_step=2e-3, save_QEDSK=False):
         t1, t2 = self.tt1.get_discharge_time()
         time_series = np.arange(t1,t2,time_step)
 
-        self.series_result = {
-            'R_axis':[], 'Z_axis':[], 'a_minor':[],
-            'R_err':[], 'Z_err':[],
-            'beta':[],
-        }
+        # plasma displacement result
+        param_name = [
+            'R_axis', 'Z_axis', 'a_minor',
+            'R_err', 'Z_err',
+            'beta',
+            ]
+        
+        self.series_result = {}
+
+        for name in param_name:
+            self.series_result[name] = np.empty(len(time_series)) 
         self.series_result['time'] = time_series
 
-        for t in time_series:
-            self.step_reconstruction(time=t)
+        # signal optimization result
+        signal_names = (
+            *(f"flux_loops{i+1}" for i in range(5)),
+            *(f"GBP{i+1}T" for i in range(12)),
+            *(f"GBP{i+1}N" for i in range(12)),
+            "Ip",
+        )
 
+        opt_signal = np.empty((len(time_series), len(signal_names)))
+        plasma_signal = np.empty_like(opt_signal)
+
+        for i, t in enumerate(tqdm(time_series)):
+
+            # perform step reconstruction (initialize J at first step)
+            self.step_reconstruction(
+                time=t,
+                initialize_J=(i == 0),
+                save_QEDSK=save_QEDSK
+            )
+
+            # Record results
+
+            # plasma displacement
             self.series_result['R_axis'].append(self.R_axis)
             self.series_result['Z_axis'].append(self.Z_axis)
             self.series_result['a_minor'].append(self.a_minor)
@@ -737,20 +763,32 @@ class EFIT:
 
             self.series_result['beta'].append(self.beta)
 
+            # signal
+            opt_signal[i] = self.plasma.A @ self.plasma.U
+            plasma_signal[i] = self.plasma.b_vector
+
             # use result as initial guess for next time step
             self.J_phi_scaled_init = self.J_phi_scaled
+
+        # convert signal to dict
+        self.opt_signal = {name: signal for name, signal in zip(signal_names, opt_signal.T)}
+        self.plasma_signal = {name: signal for name, signal in zip(signal_names, plasma_signal.T)}
+
+        for d in (self.opt_signal, self.plasma_signal): d['time'] = time_series
 
         return
 
     def step_reconstruction(
         self,
         time,
+        save_QEDSK=False,
         n1_p=2,
         n1_g=1,
         n2_p=1,
         n2_g=1,
         lambda1_reg=1e-11,
         lambda2_reg=0.0,
+        initialize_J=True
     ):
         # -------------------------------------------------
         # Update time
@@ -763,8 +801,8 @@ class EFIT:
         # -------------------------------------------------
         # Initialize reconstruction
         # -------------------------------------------------
-
-        self._initialize_reconstruction()
+        if initialize_J:
+            self._initialize_reconstruction()
 
         # -------------------------------------------------
         # First reconstruction stage
