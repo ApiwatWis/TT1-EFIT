@@ -134,6 +134,17 @@ class MainWindow(QMainWindow):
                 str(e)
             )
 
+    def export_reconstruction(self):
+        """Dispatch export to the currently active page."""
+
+        current_page = self.stack.currentWidget()
+
+        if current_page is self.equilibrium_page:
+            self.equilibrium_page.export()
+
+        elif current_page is self.time_series_page:
+            self.time_series_page.export()
+
     def build_ui(self):
 
         central = QWidget()
@@ -436,16 +447,18 @@ class MainWindow(QMainWindow):
         # Export
         # -------------------------------------------------
 
-        export_button = QPushButton(
+        self.export_button = QPushButton(
             "Export"
         )
 
-        export_button.setObjectName(
+        self.export_button.setObjectName(
             "exportButton"
         )
 
+        self.export_button.clicked.connect(self.export_reconstruction)
+
         layout.addWidget(
-            export_button
+            self.export_button
         )
 
         return layout

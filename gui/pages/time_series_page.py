@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
 )
 
 from matplotlib.figure import Figure
@@ -79,6 +80,13 @@ class TimeSeriesPage(QWidget):
 
         self.build_ui()
 
+    def export(self):
+        """Placeholder export action for time-series mode."""
+        QMessageBox.information(
+            self,
+            "Export",
+            "Coming soon.",
+        )
     # =====================================================
     # SOLVER / RUN
     # =====================================================
