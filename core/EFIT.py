@@ -1093,7 +1093,7 @@ class EFIT:
 
         return boundary[:, 0], boundary[:, 1]
 
-    def _cal_bcentr(self): return self.plasma.mu0 /2/np.pi * self.snapshot["It"] / self.R_center_vessel
+    def _cal_bcentr(self): return self.plasma.mu0 /2/np.pi * self.snapshot["It"] / self.R_center_vessel * 40 * 16 # tf_turns * tf_coils_n TODO: add attribute directly to TT1Machine
 
     def _cal_fpol_element(self, psi_n):
         integral = np.array([
@@ -1104,7 +1104,7 @@ class EFIT:
         ])
 
         g = np.sqrt(
-            -2*self.plasma.delta_psi* 
+            2* 
             np.dot(self.plasma.U[self.plasma.num_pressure_basis:], integral) +
             self._cal_bcentr() * self.R_center_vessel
         )
@@ -1142,8 +1142,6 @@ class EFIT:
             self.Z_axis,
             self.grid
         )
-
-        print(qpsi)
 
         rbdry, zbdry = self._trace_flux_surface(psi_edge)
 
