@@ -14,6 +14,7 @@ from freeqdsk import geqdsk
 from data_io.tt1_data_handling import TT1Machine
 from core.green_matrix import GreenMatrixGenerator
 from core.equilibrium_grid import EquilibriumGrid
+from core.safety_factor import compute_q_profile
 from reconstruction.plasma_model import PlasmaModel
 from reconstruction.extremum_solver import NewtonExtremum
 
@@ -958,7 +959,7 @@ class EFIT:
     def _find_axis(self, final_history):
 
         self.newton_solver.update_psi(
-            self.psi_i_plasma
+            self.psi_total
         )
 
         R0 = final_history["R_center"][-1]
@@ -1059,10 +1060,6 @@ class EFIT:
                 self.Z_err = 0
 
     ### GEQDSK export helpers ###
-
-    def _cal_qpsi(self, n_psi=None):
-        pass
-
     def _trace_flux_surface(self, level):
         """
         Trace the closed contour of self.psi_total at the given flux `level`
@@ -1119,28 +1116,36 @@ class EFIT:
         psi_edge = self.cal_psi_edge()
 
         # array of normalized psi to build 1D quantities
-        psi_arr = self.plasma.calc_normalized_flux(np.linspace(
-            psi_axis, psi_edge, self.grid.nr), psi_axis, psi_edge
-            )
+        psi_arr = np.linspace(psi_axis, psi_edge, self.grid.nr)
+        psi_arr_n = self.plasma.calc_normalized_flux(psi_arr, psi_axis, psi_edge)
 
         # use R_in = 1 is equivalent to cancel them out
         pprime = sum(
-            self.plasma.pressure_basis[i](R_in=1, psi_in=psi_arr)
+            self.plasma.pressure_basis[i](R_in=1, psi_in=psi_arr_n)
             for i in range(self.plasma.num_pressure_basis)
         )
 
         ffprime = sum(
-            self.plasma.toroidal_basis[i](R_in=1, psi_in=psi_arr) * self.plasma.mu0
+            self.plasma.toroidal_basis[i](R_in=1, psi_in=psi_arr_n) * self.plasma.mu0
             for i in range(self.plasma.num_toroidal_basis)
         )
             
 
-        pres = np.array([self.plasma._calc_pressure_element(psi) for psi in psi_arr])
-        fpol = np.array([self._cal_fpol_element(psi) for psi in psi_arr])
+        pres = np.array([self.plasma._calc_pressure_element(psi) for psi in psi_arr_n])
+        fpol = np.array([self._cal_fpol_element(psi) for psi in psi_arr_n])
 
-        qpsi = self._cal_qpsi() #TODO: check 
+        qpsi = compute_q_profile(
+            self.newton_solver.spl,
+            psi_arr,
+            fpol,
+            self.R_axis,
+            self.Z_axis,
+            self.grid
+        )
 
-        rbdry, zbdry = self._trace_flux_surface(psi_edge) #TODO: use skimage find_contours
+        print(qpsi)
+
+        rbdry, zbdry = self._trace_flux_surface(psi_edge)
 
         gfile = geqdsk.GEQDSKFile(
             comment='T-FIT',                          # File/source label
