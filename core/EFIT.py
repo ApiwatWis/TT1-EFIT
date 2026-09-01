@@ -717,7 +717,7 @@ class EFIT:
         self.psi_edge = np.max(psi_at_limiter)  
         return self.psi_edge        
 
-    def series_reconstruction(self, time_step=2e-3, save_QEDSK=False):
+    def series_reconstruction(self, time_step=2e-3, save_GEQDSK=False):
         # calculate discharge time and end
         self.t1, self.t2 = self.tt1.get_discharge_time()
         time_series = np.arange(self.t1,self.t2,time_step)
@@ -746,7 +746,7 @@ class EFIT:
             self.step_reconstruction(
                 time=t,
                 initialize_J=(i == 0),
-                save_QEDSK=save_QEDSK
+                save_GEQDSK=save_GEQDSK
             )
 
             # Record results
@@ -773,7 +773,7 @@ class EFIT:
     def step_reconstruction(
         self,
         time,
-        save_QEDSK=False,
+        save_GEQDSK=False,
         n1_p=2,
         n1_g=1,
         n2_p=1,
@@ -860,6 +860,8 @@ class EFIT:
             self.plasma_pressure, self.grid, self.snapshot['Ip'][0], self.a_minor
         )
 
+        # save GEQDSK
+        if save_GEQDSK: self.save_geqdsk()
     def _initialize_reconstruction(self):
 
         self.J_phi_scaled_init = (
@@ -1104,9 +1106,9 @@ class EFIT:
         ])
 
         g = np.sqrt(
-            2* 
+            -2*self.plasma.delta_psi* 
             np.dot(self.plasma.U[self.plasma.num_pressure_basis:], integral) +
-            self._cal_bcentr() * self.R_center_vessel
+            (self._cal_bcentr() * self.R_center_vessel)**2
         )
 
         return g
@@ -1145,6 +1147,33 @@ class EFIT:
 
         rbdry, zbdry = self._trace_flux_surface(psi_edge)
 
+        # Replace NaNs with 0.0 in all arrays written to the GEQDSK
+        # TODO: fix psi_edge all nans should be gone
+        arrays = {
+            "fpol": fpol,
+            "pres": pres,
+            "pprime": pprime,
+            "ffprime": ffprime,
+            "qpsi": qpsi,
+            "psi": self.psi_total,
+            "rbdry": rbdry,
+            "zbdry": zbdry,
+        }
+
+        for name, arr in arrays.items():
+            if np.isnan(arr).any():
+                print(f"NaN value(s) found in '{name}'")
+            arrays[name] = np.nan_to_num(arr, nan=0.0)
+
+        fpol = arrays["fpol"]
+        pres = arrays["pres"]
+        pprime = arrays["pprime"]
+        ffprime = arrays["ffprime"]
+        qpsi = arrays["qpsi"]
+        psi = arrays["psi"]
+        rbdry = arrays["rbdry"]
+        zbdry = arrays["zbdry"]
+
         gfile = geqdsk.GEQDSKFile(
             comment='T-FIT',                          # File/source label
             shot=self.tt1.shot,                       # Shot number
@@ -1177,14 +1206,15 @@ class EFIT:
 
         filename = os.path.join(
             'GEQDSK',
-            f'GEQDSK_{self.tt1.shot}_{self._current_time:.3f}'
+            f'GEQDSK_{self.tt1.shot}_{self._current_time:.5f}'
         )
+
         with open(filename, 'w') as fh:
             geqdsk.write(
                 data=gfile,
                 fh=fh,
                 shot=self.tt1.shot,
-                time=self._current_time,
+                time=int(round(self._current_time * 1000)),
                 )
         
         return
