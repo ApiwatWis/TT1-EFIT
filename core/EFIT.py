@@ -6,6 +6,8 @@ import warnings
 import pickle
 
 from scipy import interpolate as interp
+from scipy.integrate import quad
+from matplotlib.path import Path
 from typing import Callable
 from freeqdsk import geqdsk
 
@@ -1056,30 +1058,118 @@ class EFIT:
                 self.R_err = 0
                 self.Z_err = 0
 
+    ### GEQDSK export helpers ###
+
+    def _cal_qpsi(self, n_psi=None):
+        pass
+
+    def _trace_flux_surface(self, level):
+        """
+        Trace the closed contour of self.psi_total at the given flux `level`
+        and return the (R, Z) points of the segment enclosing the magnetic
+        axis -- i.e. the last closed flux surface, used for rbdry/zbdry.
+        """
+        fig, ax = plt.subplots()
+        cs = ax.contour(self.grid.R, self.grid.Z, self.psi_total, levels=[level])
+        plt.close(fig)
+
+        if hasattr(cs, "allsegs"):
+            segments = cs.allsegs[0] if cs.allsegs else []
+        else:
+            segments = [
+                poly
+                for path in cs.get_paths()
+                for poly in path.to_polygons()
+            ]
+
+        if not segments:
+            warnings.warn(
+                "No closed contour found at the requested flux level; "
+                "GEQDSK boundary (rbdry/zbdry) will be empty.",
+                RuntimeWarning,
+            )
+            return np.array([]), np.array([])
+
+        axis_pt = (self.R_axis, self.Z_axis)
+        enclosing = [seg for seg in segments if Path(seg).contains_point(axis_pt)]
+        boundary = enclosing[0] if enclosing else max(segments, key=len)
+
+        return boundary[:, 0], boundary[:, 1]
+
+    def _cal_bcentr(self): return self.plasma.mu0 /2/np.pi * self.snapshot["It"] / self.R_center_vessel
+
+    def _cal_fpol_element(self, psi_n):
+        integral = np.array([
+            quad(
+                lambda psi: self.plasma.toroidal_basis[i](1, psi) * self.plasma.mu0,
+                0, psi_n
+            )[0] for i in range(self.plasma.num_toroidal_basis)
+        ])
+
+        g = np.sqrt(
+            -2*self.plasma.delta_psi* 
+            np.dot(self.plasma.U[self.plasma.num_pressure_basis:], integral) +
+            self._cal_bcentr() * self.R_center_vessel
+        )
+
+        return g
+    
     def save_geqdsk(self):
+        psi_axis = self.newton_solver.spl.ev(self.R_axis, self.Z_axis)
+        psi_edge = self.cal_psi_edge()
+
+        # array of normalized psi to build 1D quantities
+        psi_arr = self.plasma.calc_normalized_flux(np.linspace(
+            psi_axis, psi_edge, self.grid.nr), psi_axis, psi_edge
+            )
+
+        # use R_in = 1 is equivalent to cancel them out
+        pprime = sum(
+            self.plasma.pressure_basis[i](R_in=1, psi_in=psi_arr)
+            for i in range(self.plasma.num_pressure_basis)
+        )
+
+        ffprime = sum(
+            self.plasma.toroidal_basis[i](R_in=1, psi_in=psi_arr) * self.plasma.mu0
+            for i in range(self.plasma.num_toroidal_basis)
+        )
+            
+
+        pres = np.array([self.plasma._calc_pressure_element(psi) for psi in psi_arr])
+        fpol = np.array([self._cal_fpol_element(psi) for psi in psi_arr])
+
+        qpsi = self._cal_qpsi() #TODO: check 
+
+        rbdry, zbdry = self._trace_flux_surface(psi_edge) #TODO: use skimage find_contours
+
         gfile = geqdsk.GEQDSKFile(
-            comment='T-FIT', shot=self.tt1.shot,
-            nx = self.grid.nr, ny = self.grid.nz,
-            rdim = self.grid.r_max - self.grid.r_min, 
-            zdim = self.grid.z_max - self.grid.z_min, 
-            rcentr = 0.0, rleft = self.grid.r_min, 
-            zmid = (self.grid.z_min + self.grid.z_max ) / 2,
-            rmagx = self.R_axis, zmagx = self.Z_axis,
-            simagx = None, sibdry = None,
-            bcentr = None,
-            cpasma = self.snapshot['Ip'][0],
-            fpol = None,
-            pres = None,
-            ffprime = None,
-            pprime = None,
-            psi = self.psi_total,
-            qpsi = None,
-            nbdry = None,
-            nlim = None,
-            rbdry = None,
-            zbdry = None,
-            rlim = None,
-            zlim = None
+            comment='T-FIT',                          # File/source label
+            shot=self.tt1.shot,                       # Shot number
+            nx=self.grid.nr,                          # R grid points
+            ny=self.grid.nz,                          # Z grid points
+            rdim=self.grid.r_max - self.grid.r_min,   # R domain width [m]
+            zdim=self.grid.z_max - self.grid.z_min,   # Z domain height [m]
+            rcentr=self.R_center_vessel,              # Reference R [m]
+            rleft=self.grid.r_min,                    # Left R boundary [m]
+            zmid=(self.grid.z_min + self.grid.z_max) / 2,  # Z domain midpoint [m]
+            rmagx=self.R_axis,                        # Magnetic axis R [m]
+            zmagx=self.Z_axis,                        # Magnetic axis Z [m]
+            simagx=psi_axis,                         # Flux at magnetic axis         
+            sibdry=psi_edge,                     # Flux at plasma boundary
+            bcentr=self._cal_bcentr(),                            # Vacuum B_phi at rcentr
+            cpasma=self.snapshot['Ip'][0],            # Plasma current [A]
+            fpol=fpol,                                # F(psi) = R * B_phi
+            pres=pres,                                # Pressure p(psi)
+            ffprime=ffprime,                          # F * dF/dpsi
+            pprime=pprime,                             # dp/dpsi
+            psi=self.psi_total,                       # 2D psi(R,Z)
+            qpsi=qpsi,                                 # Safety factor q(psi)
+            nbdry=len(rbdry),                          # Number of boundary points
+            nlim=len(self.lim_inner_surface_r),        # Number of limiter points
+            rbdry=rbdry,                               # Boundary R coordinates
+            zbdry=zbdry,                               # Boundary Z coordinates
+            rlim=self.lim_inner_surface_r,             # Limiter R coordinates
+            zlim=self.lim_inner_surface_z,             # Limiter Z coordinates
         )
 
         filename = os.path.join(

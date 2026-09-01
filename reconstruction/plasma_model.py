@@ -189,9 +189,17 @@ class PlasmaModel:
         
         return J_phi
 
-    def calc_plasma_pressure(self, grid) -> np.ndarray:
-        pressure_coeff = self.U[:self.num_pressure_basis]
+    def _calc_pressure_element(self, psi_n):
+        integral = np.array([
+            quad(
+                lambda psi: self.pressure_basis[i](1, psi),
+                0, psi_n
+            )[0]
+            for i in range(self.num_pressure_basis)
+        ])
+        return -self.delta_psi * np.dot(self.U[:self.num_pressure_basis], integral)
 
+    def calc_plasma_pressure(self, grid) -> np.ndarray:
         pressure = np.zeros_like(self.psi_n)
 
         inside_plasma = (self.psi_n >= 0.0) & (self.psi_n <= 1.0)
@@ -200,15 +208,7 @@ class PlasmaModel:
             if not inside_plasma[idx]:
                 continue
 
-            integral = np.array([
-                quad(
-                    lambda psi: self.pressure_basis[i](grid.R[idx],psi) / grid.R[idx],
-                    0, psi_n
-                )[0] 
-                for i in range(self.num_pressure_basis)
-            ])
-
-            pressure[idx] = - self.delta_psi * np.dot(pressure_coeff, integral)
+            pressure[idx] =  self._calc_pressure_element(psi_n)
 
         return pressure
 
