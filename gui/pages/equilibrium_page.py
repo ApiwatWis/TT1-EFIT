@@ -49,7 +49,7 @@ def draw_contourf(ax, values, contour_label, solver):
             ax.plot(ves.r, ves.z, '-', color='grey', linewidth=2, label=ves.name if i == 0 else "")
 
     # LCFS
-    ax.contour(solver.grid.R, solver.grid.Z, solver.psi_i_plasma, levels=[solver.psi_edge], 
+    ax.contour(solver.grid.R, solver.grid.Z, solver.psi_total, levels=[solver.psi_edge], 
             colors='white', linewidths=1, linestyles='--')
  
     ax.set_aspect("equal")
@@ -375,7 +375,7 @@ class EquilibriumPage(QWidget):
 
         contour_plots = (
             (self.psi_canvas, self.psi_figure,
-             self.solver.psi_i_plasma, "-Poloidal Flux/2π", r"$\psi$ [Wb/rad]"),
+             self.solver.psi_total, "-Poloidal Flux/2π", r"$\psi$ [Wb/rad]"),
             (self.current_canvas, self.current_figure,
              self.solver.J_phi_scaled, "Toroidal Current", r"J [A/m$^2$]"),
             (self.pressure_canvas, self.pressure_figure,

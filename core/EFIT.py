@@ -527,22 +527,26 @@ class EFIT:
         # coil field balancing the plasma current, not by the plasma's self-field alone, so
         # psi_axis/psi_edge/the plasma mask MUST be computed from the total field or the
         # reconstruction has no way to see displacement (especially in Z).
-        psi_total = self.psi_i_plasma + self.psi_coils
+        self.psi_total = self.psi_i_plasma + self.psi_coils
 
-        psi_total_masked = np.where(self.vessel_mask, psi_total, np.inf)
-        psi_axis = np.min(psi_total_masked)
+        psi_total_masked = np.where(self.vessel_mask, self.psi_total, np.inf)
+        self.psi_axis = np.min(psi_total_masked)
 
-        # Determine psi_edge by interpolating the flux values at the inner limiter surface points
-        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), psi_total)
-        psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))
-        psi_edge = np.min(psi_at_limiter)
+        self.psi_edge = self.cal_psi_edge()
 
         # Safeguard: If plasma vanishes entirely, force a tiny gradient so SVD doesn't crash
-        if psi_axis >= psi_edge:   
-            psi_axis = psi_edge - 1e-4
+        if self.psi_axis >= self.psi_edge:   
+            self.psi_axis = self.psi_edge - 1e-4
 
         # normalize using total flux
-        return self.plasma.calc_normalized_flux(psi_total, psi_axis, psi_edge), psi_axis, psi_edge
+        return self.plasma.calc_normalized_flux(self.psi_total, self.psi_axis, self.psi_edge), self.psi_axis, self.psi_edge
+
+    def cal_psi_edge(self):
+        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_total)
+        psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
+        self.psi_edge = np.min(psi_at_limiter)  
+        return self.psi_edge
+
 
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
@@ -709,13 +713,6 @@ class EFIT:
         self.psi_n, *_ = self._normalize_flux()
 
         return history_dict
-    
-    def cal_psi_edge(self):
-        self.psi_total = self.psi_i_plasma + self.psi_coils
-        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_total)
-        psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
-        self.psi_edge = np.max(psi_at_limiter)  
-        return self.psi_edge        
 
     def series_reconstruction(self, time_step=2e-3, save_GEQDSK=False):
         # calculate discharge time and end
