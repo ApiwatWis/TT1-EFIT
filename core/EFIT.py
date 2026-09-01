@@ -493,32 +493,8 @@ class EFIT:
         J_phi[interior_mask] = 1.0 * (1.0-(r_dist[interior_mask] / a_minor)**2)
         return J_phi
 
-    def _cal_loss(self, exp_flux, exp_tangent, exp_normal, exp_Ip, params):
-
-        # read calculated signal
-        num_flux = len(self.flux_loop_indices)
-        num_bprobe = len(self.probe_indices)
-
-        response_signal = self.plasma.A @ params
-
-        cal_flux = response_signal[:num_flux]
-        cal_tangent = response_signal[num_flux:num_bprobe+num_flux]
-        cal_normal = response_signal[num_bprobe+num_flux: -1]
-        cal_Ip = response_signal[-1]
-
-        # calculate individual loss
-        loss_flux = np.sum(
-            ((exp_flux - self.vac_loops) - cal_flux)**2/self.noise_flux(exp_flux)**2
-        )
-        loss_tangent = np.sum(
-            ((exp_tangent - self.vac_tangent) - cal_tangent)**2/self.noise_tangent(exp_tangent)**2
-        )
-        loss_normal = np.sum(
-            ((exp_normal - self.vac_normal) - cal_normal)**2/self.noise_normal(exp_normal)**2
-        )
-        loss_Ip = (exp_Ip - cal_Ip)**2/self.noise_Ip(exp_Ip)**2
-
-        return loss_flux + loss_tangent + loss_normal + loss_Ip
+    def _cal_loss(self):
+        return np.sum((self.plasma.b_weighted - self.plasma.A_weighted @ self.plasma.U)**2)
 
     def _normalize_flux(self):
         # Determine psi_axis and psi_edge for normalization
@@ -606,7 +582,7 @@ class EFIT:
             opt_beta = [params[f'beta{i+1}'] for i in range(self.plasma.num_toroidal_basis)]
 
             # calculate residual
-            res = self._cal_loss(exp_flux, exp_tangent, exp_normal, exp_Ip, np.array(opt_alpha + opt_beta))
+            res = self._cal_loss()
 
             J_phi_new = self.plasma.calc_current_density(
                 self.grid.R, psi_total_n, params

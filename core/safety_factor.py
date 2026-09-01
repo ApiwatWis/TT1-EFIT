@@ -83,6 +83,17 @@ def arc_length_segments(pts):
 
     return dl
 
+def q_axis(psi_spline, R0, Z0, F0):
+    psi_RR = psi_spline.ev(R0, Z0, dx=2, dy=0)
+    psi_ZZ = psi_spline.ev(R0, Z0, dx=0, dy=2)
+    psi_RZ = psi_spline.ev(R0, Z0, dx=1, dy=1)
+
+    discriminant = psi_RR * psi_ZZ - psi_RZ**2
+    if discriminant <= 0:
+        return np.nan  # not a true extremum (numerical noise or saddle)
+
+    return F0 / (R0 * np.sqrt(discriminant))
+
 
 def compute_q_profile(psi_spline, psi_arr, fpol_arr, R0, Z0, grid, n_theta=128):
     """
@@ -93,7 +104,8 @@ def compute_q_profile(psi_spline, psi_arr, fpol_arr, R0, Z0, grid, n_theta=128):
 
     for i, (psi0, F0) in enumerate(zip(psi_arr, fpol_arr)):
         if i == 0:
-            continue  # on-axis q undefined here; needs separate limiting form
+            q_arr[i] = q_axis(psi_spline, R0, Z0, F0)
+            continue
 
         pts = trace_surface(psi_spline, psi0, R0, Z0, grid, n_theta)
         valid = ~np.isnan(pts[:, 0])
