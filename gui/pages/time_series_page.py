@@ -105,7 +105,7 @@ class TimeSeriesPage(QWidget):
 
         self.solver.series_reconstruction(
             time_step=float(time_step),
-            save_QEDSK=self.save_contour_checkbox.isChecked(),
+            save_GEQDSK=self.save_contour_checkbox.isChecked(),
         )
 
         # Rebuild axes because the solver may have changed.
