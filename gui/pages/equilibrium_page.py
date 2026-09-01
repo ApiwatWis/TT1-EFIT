@@ -89,6 +89,11 @@ class EquilibriumPage(QWidget):
         self.solver = solver
         self.build_ui()
 
+    def export(self):
+        if self.solver is None:
+            return
+        self.solver.save_geqdsk()
+
     def set_solver(self, solver, time_edit):
         self.solver = solver
         # --- setup automatic weights ---
