@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.transforms import blended_transform_factory
 
 from core.weight import calc_sigma_preshot
 
@@ -77,6 +78,7 @@ class TimeSeriesPage(QWidget):
         self.axes = {}
         self.lines = {}
         self.cursor_lines = []
+        self.cursor_label = None
 
         self.build_ui()
 
@@ -493,6 +495,7 @@ class TimeSeriesPage(QWidget):
         self.axes = {}
         self.lines = {}
         self.cursor_lines = []
+        self.cursor_label = None
 
         n = len(
             self.selected_signals
@@ -716,6 +719,31 @@ class TimeSeriesPage(QWidget):
             self.cursor_lines.append(
                 cursor
             )
+
+        # -----------------------------------------------------
+        # Hover time label, anchored above the top-most panel.
+        # x follows data coordinates (time); y is pinned to the
+        # top of that axes regardless of its y-scale.
+        # -----------------------------------------------------
+
+        top_ax = self.axes[self.selected_signals[0]]
+
+        label_transform = blended_transform_factory(
+            top_ax.transData,
+            top_ax.transAxes,
+        )
+
+        self.cursor_label = top_ax.text(
+            0,
+            1.04,
+            "",
+            transform=label_transform,
+            fontsize=7,
+            color="dimgray",
+            ha="center",
+            va="bottom",
+            alpha=0.0,
+        )
 
         # -----------------------------------------------------
         # Fixed X-axis range
@@ -1114,6 +1142,12 @@ class TimeSeriesPage(QWidget):
                     0.0
                 )
 
+            if self.cursor_label is not None:
+
+                self.cursor_label.set_alpha(
+                    0.0
+                )
+
             self.plot_canvas.draw_idle()
 
             return
@@ -1133,6 +1167,20 @@ class TimeSeriesPage(QWidget):
 
             cursor.set_alpha(
                 0.6
+            )
+
+        if self.cursor_label is not None:
+
+            self.cursor_label.set_x(
+                event.xdata
+            )
+
+            self.cursor_label.set_text(
+                f"t = {event.xdata:.4f} s"
+            )
+
+            self.cursor_label.set_alpha(
+                0.9
             )
 
         self.plot_canvas.draw_idle()
