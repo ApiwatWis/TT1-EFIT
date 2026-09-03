@@ -47,7 +47,7 @@ def save_shot_to_hdf5(filename, shot_num, macro_quant):
             )
             
 # shot_lst = (list(range(4380,4385+1)) + list(range(4389,4394+1)))
-shot_lst = [1641]
+shot_lst = [4398]
 run_num = 1003
 for shot_num in shot_lst:
     save_path = os.path.join('result', str(shot_num))
@@ -144,13 +144,13 @@ for shot_num in shot_lst:
     record_opt_signal = True
     record_beta = True
 
-    record_pressure = True
-    record_psi = True
-    record_J = True
+    record_pressure = False
+    record_psi = False
+    record_J = False
 
-    os.makedirs(os.path.join(save_path, 'pressure'), exist_ok=True)
-    os.makedirs(os.path.join(save_path, 'psi'), exist_ok=True)
-    os.makedirs(os.path.join(save_path, 'J'), exist_ok=True)
+    if record_pressure: os.makedirs(os.path.join(save_path, 'pressure'), exist_ok=True)
+    if record_psi: os.makedirs(os.path.join(save_path, 'psi'), exist_ok=True)
+    if record_J: os.makedirs(os.path.join(save_path, 'J'), exist_ok=True)
     # endregion
 
     # region --- helper functions ---

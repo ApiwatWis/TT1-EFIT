@@ -125,7 +125,7 @@ class EFIT:
         ### EFIT parameters ###
 
         # optmization parameters
-        self.max_iterations: int = 50
+        self.max_iterations: int = 10
         self.tolerance: float = 1e-3
         self.mixing_fraction: float = 0.55
 
@@ -559,6 +559,7 @@ class EFIT:
         self.psi_i_plasma = psi_plasma
         self.psi_init_plasma = psi_plasma
 
+        prev_delta_psi = np.inf
         for iteration in range(self.max_iterations):
             psi_total_n, psi_axis, psi_edge = self._normalize_flux()
 
@@ -592,6 +593,12 @@ class EFIT:
             psi_i_plasma_new = psi_plasma_new
             
             delta_psi_ = np.linalg.norm(psi_i_plasma_new - self.psi_i_plasma)
+
+            if delta_psi_ > prev_delta_psi * 10:
+                if verbose:
+                    print(f"100x delta_psi increased ({prev_delta_psi:.4e} -> {delta_psi_:.4e}), stopping at iteration {iteration}")
+                break
+            prev_delta_psi = delta_psi_
                 
             # Update for next iteration
             self.psi_i_plasma = (self.mixing_fraction * psi_i_plasma_new) + ((1.0 - self.mixing_fraction) * self.psi_i_plasma)
@@ -718,7 +725,7 @@ class EFIT:
             # perform step reconstruction (initialize J at first step)
             self.step_reconstruction(
                 time=t,
-                initialize_J=(i == 0),
+                initialize_J=True,
                 save_GEQDSK=save_GEQDSK
             )
 
@@ -727,9 +734,6 @@ class EFIT:
             plasma_disp[i] = [self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, self.beta]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
-
-            # use result as initial guess for next time step
-            self.J_phi_scaled_init = self.J_phi_scaled
 
         # convert signal to dict
         def cvt_dict_helper(keys, values):
@@ -751,7 +755,7 @@ class EFIT:
         n1_g=1,
         n2_p=1,
         n2_g=1,
-        lambda1_reg=1e-11,
+        lambda1_reg=1e-9,
         lambda2_reg=0.0,
         initialize_J=True
     ):
@@ -768,6 +772,8 @@ class EFIT:
         # -------------------------------------------------
         if initialize_J:
             self._initialize_reconstruction()
+        else:
+            self.J_phi_scaled_init = self.J_phi_scaled
 
         # -------------------------------------------------
         # First reconstruction stage
@@ -835,13 +841,28 @@ class EFIT:
 
         # save GEQDSK
         if save_GEQDSK: self.save_geqdsk()
-    def _initialize_reconstruction(self):
 
-        self.J_phi_scaled_init = (
-            self.initialize_scaled_J(
-                self.R_center_vessel,
-                self.Z_center_vessel,
-            )
+    def _initialize_reconstruction(self):
+        # Reset reconstruction state
+        self.J_phi_scaled = None
+        self.J_phi_scaled_init = None
+        self.psi_i_plasma = None
+        self.psi_total = None
+        self.psi_axis = None
+        self.psi_edge = None
+
+        # Reset plasma solver state
+        self.plasma = PlasmaModel()
+        self.plasma.bprobe_pos = self.bprobe_pos
+
+        self.newton_solver = NewtonExtremum(
+            np.ones_like(self.grid.R), self.grid
+        )
+
+
+        self.J_phi_scaled_init = self.initialize_scaled_J(
+            self.R_center_vessel,
+            self.Z_center_vessel,
         )
 
 
@@ -1035,6 +1056,8 @@ class EFIT:
                 self.Z_err = 0
 
     ### GEQDSK export helpers ###
+
+    #TODO: use helper from safety_factor.py
     def _trace_flux_surface(self, level):
         """
         Trace the closed contour of self.psi_total at the given flux `level`
