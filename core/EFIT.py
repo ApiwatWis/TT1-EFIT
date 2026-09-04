@@ -98,7 +98,7 @@ class EFIT:
         ### EFIT parameters ###
 
         # optmization parameters
-        self.max_iterations: int = 10
+        self.max_iterations: int = 50
         self.tolerance: float = 1e-3
         self.mixing_fraction: float = 0.55
 
@@ -670,6 +670,13 @@ class EFIT:
 
         return history_dict
 
+    def axis_in_vessel(self, R, Z):
+        displacement = np.sqrt(
+            (R - self.R_center_vessel) ** 2 +
+            (Z - self.Z_center_vessel) ** 2
+        )
+        return displacement < 0.20 # minor radius of TT1 TODO: prevent hard code
+
     def series_reconstruction(self, time_step=2e-3, save_GEQDSK=False):
         #TODO: keep only linAlgError == False
         # calculate discharge time and end
@@ -694,20 +701,34 @@ class EFIT:
         opt_signal = np.empty((len(time_series), len(signal_names)))
         plasma_signal = np.empty_like(opt_signal)
 
+        # reconstruction time loop
+        prev_R, prev_Z = 0.65, 0.0
         for i, t in enumerate(tqdm(time_series)):
 
-            # perform step reconstruction (initialize J at first step)
+            if not self.axis_in_vessel(prev_R, prev_Z):
+                print(f'displacement at {time_series[i]} is outside of vessel. Reinitializing!')
+                self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
+
             self.step_reconstruction(
                 time=t,
-                initialize_J=True,
+                prev_R=prev_R,
+                prev_Z=prev_Z,
                 save_GEQDSK=save_GEQDSK
             )
+
+            if self.delta_psi_record[-1] > self.tolerance:
+                print(f'Unconverged solution at {t=} s. Reinitializing!')
+                self.J_phi_scaled_int = self.initialize_scaled_J(prev_R, prev_Z)
+
+            prev_R, prev_Z = self.R_axis, self.Z_axis
 
             # Record results
 
             plasma_disp[i] = [self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, self.beta]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
+
+            self.J_phi_scaled_init = self.J_phi_scaled
 
         # convert signal to dict
         def cvt_dict_helper(keys, values):
@@ -738,7 +759,7 @@ class EFIT:
 
         self.update_params(new_time=time)
 
-        # Stage 1: higher order solver
+        # Stage 1: second-order solver
         set_basis_and_regularization(
             n_pressure=2, n_toroidal=1, L=np.diag(np.ones(3)), lambda_reg=1e-11
         )
