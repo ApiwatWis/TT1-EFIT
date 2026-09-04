@@ -204,7 +204,7 @@ for shot_num in shot_lst:
         Compute magnetic axis location, error estimates, and minor radius.
         Returns: R_opt, Z_opt, R_err, Z_err, a_minor
         """
-        newton_solver.update_psi(solver.psi_i_plasma)
+        newton_solver.update_psi(solver.psi_total)
         R_opt, Z_opt = newton_solver.find_extremum(
             X0=(history["R_center"][-1], history["Z_center"][-1])
         )
