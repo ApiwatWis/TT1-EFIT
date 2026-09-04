@@ -1,0 +1,117 @@
+\documentclass[11pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usetheme{default}
+\usepackage{amsmath}
+\usepackage{multicol}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+	\author{Pititaras Attapon}
+	\title{EFIT meeting-7}
+	\subtitle{High order reconstruction of $\psi$}
+	\date{July 06, 2026}
+	\begin{frame}[plain]
+		\maketitle
+	\end{frame}
+	
+	% ===================================
+	% Initial bug section
+	% ===================================
+	
+	\begin{frame}{Initial bug I}
+		Reconstruction result after 100 iterations in Picard loop.
+		\includegraphics[width=\linewidth]{J_clipping.png}
+	\end{frame}
+	
+	\begin{frame}{Initial bug II}
+			Reconstruction result after 1 iterations in Picard loop.
+		\includegraphics[width=\linewidth]{hollowJ.png}
+	\end{frame}
+	
+	% ===================================
+	% Algorithm section
+	% ===================================
+	
+	\begin{frame}{Backend Algorithm}
+	
+	\begin{columns}[T]
+		\begin{column}{0.48\textwidth}
+			\centering
+			\includegraphics[height=0.9\textheight]{flowchartGS.png}
+		\end{column}
+		
+		\begin{column}{0.48\textwidth}
+			
+			\textbf{Grad--Shafranov Equation}
+			\[
+			\boxed{
+				R \frac{\partial}{\partial R}
+				\frac{1}{R}\frac{\partial \psi}{\partial R}
+				+ \frac{\partial^2 \psi}{\partial Z^2}
+				= -\mu_0 R J_\phi
+			}
+			\]
+			
+			\[
+			\fbox{%
+				$\begin{aligned}
+					J_\phi :=\;&
+					R\sum_{i=1}^{n_p} \alpha_i
+					(\tilde{\psi}^{i-1}-\tilde{\psi}^i) \\
+					&+
+					\frac{1}{\mu_0 R}
+					\sum_{i=1}^{n_g} \beta_i
+					(\tilde{\psi}^{i-1}-\tilde{\psi}^i)
+				\end{aligned}$
+			}
+			\]
+			
+					
+			By removing $J_\phi$ > 0 with appropiate basis functions. it is possible to capture the Z-movement.
+		\end{column}
+	\end{columns}
+	\end{frame}
+
+	% ===================================
+	% Simulaiton section
+	% ===================================
+	\begin{frame}{Reconstruction on simulated data I}
+		\includegraphics[width=\linewidth]{2Reconstruction.png}
+	\end{frame}
+	
+	\begin{frame}{Reconstruction on simulated data II}
+		\includegraphics[width=0.9\linewidth]{2log.png}
+	\end{frame}
+	
+	\begin{frame}{Reconstruction on Simulated Data II}
+		\begin{columns}[T]
+			\begin{column}{0.5\textwidth}
+				\centering
+				\includegraphics[width=\linewidth]{2Result.png}
+			\end{column}
+			
+			\begin{column}{0.5\textwidth}
+				\centering
+				\includegraphics[width=\linewidth]{DefinedParameters.png}
+			\end{column}
+		\end{columns}
+	\end{frame}
+	
+	% ===================================
+	% Next step section
+	% ===================================
+	\begin{frame}{Next Steps}
+		\begin{itemize}
+			\item Debug calculation with flux loop signals
+			\item Determine best basis for experimental data
+			\item Validate Normalization in experimental data (Newton peak finder gives different result from maximum point)
+			\item Incoperate GBPN signal
+		\end{itemize}
+	\end{frame}
+
+
+\end{document}

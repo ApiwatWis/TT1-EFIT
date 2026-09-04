@@ -1,0 +1,107 @@
+\documentclass[11pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usetheme{default}
+\usepackage{amsmath}
+\usepackage{multicol}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+	\author{Pititaras Attapon}
+	\title{EFIT meeting-7}
+	\subtitle{Propagation of Uncertainty \& Planned Automatic Weighting}
+	\date{August 03, 2026}
+	\begin{frame}[plain]
+		\maketitle
+	\end{frame}
+	
+	% ===== Uncertainty =====
+	
+	\begin{frame}{Propagation of Uncertainty Result I}
+		\begin{figure}[h]
+			\includegraphics[width=\linewidth]{images/mesh_uncertainty.png}
+		\end{figure}
+	\end{frame}
+	
+	\begin{frame}{Propagation of Uncertainty Result II}
+		\begin{figure}[h]
+			\includegraphics[width=\linewidth]{images/mesh_uncertainty_2.png}
+		\end{figure}
+	\end{frame}
+	
+	\begin{frame}{}
+		Let $\Sigma_x$ represent the covariance matrix of matrix $x$\\
+		Previously, we've defined the current density as:
+		\begin{align*}
+			J_\phi &= R \times \sum_{i=1}^{n_p} \alpha_i y_{p,i} + \frac{1}{\mu_0 R} \sum_{i=1}^{n_p} \beta_i y_{g,i},\\
+			&= \sum_{i=1}^{n_p} \alpha_i Y_{p,i} + \sum_{i=1}^{n_p} \beta_i Y_{g,i}.
+		\end{align*}
+		All the coefficients can be stored in matrix $\mathbb{U}$ ,and all the basis functions in $\mathbb{Y}$. This simplifies our calculation of current density to:
+		\begin{equation*}
+			J_\phi = \mathbb{Y} \times \mathbb{U}.
+		\end{equation*}
+		
+		The uncertainty of $J_\phi$ is defined to be:
+		\begin{align*}
+			\Sigma_J &= \mathbb{Y}\Sigma_\mathbb{U}\mathbb{Y}^T\\
+			\Sigma_\mathbb{U} &:= \Big(\frac{|\vec{b} - A\times\mathbb{U}|}{\sqrt{\text{\# of diagnostic} - (n_p+n_g)}}\Big)^2 (A^TA)^{-1}
+		\end{align*}
+		
+		The error of $\psi$ is then calculated via:
+		\begin{equation*}
+			\Sigma_\psi = (dR dZ)^2 G\Sigma_J G^T
+		\end{equation*}
+	\end{frame}
+	
+	\begin{frame}{Uncertainty of Magnetic Axis I}
+		\begin{figure}[h]
+			\includegraphics[height=0.9\textheight]{images/magnetic_axis_uncertainty.png}
+		\end{figure}
+	\end{frame}
+	
+	\begin{frame}{Uncertainty of Magnetic Axis I}
+		The uncertainty in location of the magnetic axis is calculated directly from the Newton's iteration method. The equation to determine the next step in algorithm is
+		
+		\begin{equation}
+			\Delta \vec{x} = H^{-1} \times 
+			\begin{bmatrix}
+				\frac{\partial \psi}{\partial R} & \frac{\partial \psi}{\partial Z}
+			\end{bmatrix}^T.
+		\end{equation}
+		
+		Hence, the variance of stepping is directly related to the variance of $\psi$:
+		\begin{equation*}
+			\Sigma_{\Delta \vec{x}}  = H^{-1} \times \begin{bmatrix}
+				Var(\partial_R \, \psi) & 0 \\
+				0 & Var(\partial_Z \, \psi)
+			\end{bmatrix} \times (H^{-1})^T.
+		\end{equation*}
+		
+		Where the variance of the first order derivative is taken from the nearest grid point to the solution of Newton's iteration:
+		
+		\begin{align*}
+			Var(\partial_R \, \psi) \approx Var(\frac{\psi_{i+1,j} - \psi_{i-1,j}}{2 dR}), \\
+			Var(\partial_Z \, \psi) \approx Var(\frac{\psi_{i,j+1} - \psi_{i,j-1}}{2 dZ}).
+		\end{align*}
+	\end{frame}
+	
+	\begin{frame}{Planned Automatic Weighting}
+		Weight to each diagnostics is planned to be calculated from the residual of vacuum signal during the pre-shot window. The residual is defined as:
+		
+		\vspace{0.5cm}
+		
+		Weights are then calculated as the standard deviation of the residual. The weight of diagnostic $i$ can be written as:
+		\begin{equation*}
+			\sigma_i = \sqrt{\frac{\sum_i (r_i - <r>)^2}{n}}; \, r:=(\text{signal}_{meas} - \text{signal}_{sim})
+		\end{equation*}
+		
+		\vspace{0.5cm}
+		
+		This function is being implemented; however, a bug within the code related to weighting is discovered. This bug should be fixed to allow the proper implementation of weighting. 
+		
+	\end{frame}
+	
+\end{document}

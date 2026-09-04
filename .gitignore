@@ -1,8 +1,11 @@
 .DS_Store
+.ipynb_checkpoints
+records/References
 TT1-EFIT.code-workspace
 __pycache__/
 config/
-venv/
+core/computed_green/G_coils_matrix/*
+.venv/
 *.aux
 *.log
 *.out
