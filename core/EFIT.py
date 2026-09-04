@@ -671,6 +671,7 @@ class EFIT:
         return history_dict
 
     def series_reconstruction(self, time_step=2e-3, save_GEQDSK=False):
+        #TODO: keep only linAlgError == False
         # calculate discharge time and end
         self.t1, self.t2 = self.tt1.get_discharge_time()
         time_series = np.arange(self.t1,self.t2,time_step)
@@ -828,7 +829,7 @@ class EFIT:
             n_g=n1_g,
             lambda_reg=lambda1_reg,
         )
-
+        self.first_num_iteration = len(first_hist['delta_psi'])
         # -------------------------------------------------
         # Warm-start second stage from first stage's result
         # -------------------------------------------------
@@ -844,20 +845,86 @@ class EFIT:
             n_g=n2_g,
             lambda_reg=lambda2_reg,
         )
-
+        self.second_num_iteration = len(second_hist['delta_psi'])
         # -------------------------------------------------
         # Combine history into one dict
         # -------------------------------------------------
 
         combined_hist = {}
         for k in first_hist.keys():
-            combined_hist[k] = first_hist[k].extend(second_hist[k])
+            if k in first_hist and k in second_hist:
+                if ('alpha' in k) or ('beta' in k):
+                    continue
+                combined_hist[k] = np.concatenate((first_hist[k], second_hist[k]))
 
         return combined_hist
 
     def _record_quantities(self, reconstruction_history):
-        pass
-        
+        # region --- Helper functions ---
+        def _cal_axis():
+            self.newton_solver.update_psi(self.psi_total)
+            R0 = reconstruction_history['R_center'][-1]
+            Z0 = reconstruction_history['Z_center'][-1]
+
+            R_axis, Z_axis = self.newton_solver.find_extremum(X0=(R0,Z0))
+            a_minor = reconstruction_history['a_minor'][-1]
+
+            return R_axis, Z_axis, a_minor
+
+
+        def _cal_psi_error(cov_u, H_u):
+            cov_psi = self.plasma.calc_psi_cov(
+                self.G_plasma_matrix, self.grid, H_u, cov_u
+            )
+
+            sigma_psi = np.sqrt(np.diag(cov_psi)).reshape(self.grid.nr, self.grid.nz)
+            return sigma_psi
+
+        def _cal_J_error(cov_u, H_u):
+            cov_J = H_u @ cov_u @ H_u.T
+            sigma_J = np.sqrt(np.diag(cov_J)).reshape(self.grid.nr, self.grid.nz)
+            return sigma_J
+
+        # endregion
+
+        # --- record value of quantities
+        self.delta_psi_record = reconstruction_history['delta_psi']
+        self.residual_record = reconstruction_history['residual']
+        self.total_iteration = len(reconstruction_history['delta_psi'])
+
+        self.R_axis, self.Z_axis, self.a_minor = _cal_axis()
+
+        self.plasma_pressure = self.plasma.calc_plasma_pressure(self.grid)
+
+        self.beta = self.plasma.calc_beta_poloidal(
+            self.plasma_pressure, self.grid,
+            self.snapshot['Ip'][0], self.a_minor
+            )
+
+        # --- record uncertainties of quantities
+        try:
+            cov_u = self.plasma.calc_coeff_cov(self.plasma.U)
+            H_u = self.plasma.calc_coeff_jacobian(self.grid)
+            self.sigma_psi = _cal_psi_error(cov_u, H_u)
+            self.sigma_J = _cal_J_error(cov_u, H_u)
+            self.sigma_pressure = self.plasma.calc_pressure_error(self.grid, cov_u)
+
+            self.R_err, self.Z_err = self.newton_solver.location_error(self.sigma_psi)
+
+
+            self.linAlgError = False
+
+        except np.linalg.LinAlgError:
+            print('LinAlgError unable to calculate error')
+            self.sigma_psi = np.zeros((self.grid.nr, self.grid.nz))
+            self.sigma_J = np.zeros_like(self.sigma_psi)
+            self.sigma_pressure = np.zeros_like(self.sigma_psi)
+            self.R_err, self.Z_err = 0.0, 0.0
+
+            self.linAlGError = True
+
+        return
+            
     def step_reconstruction(
         self,
         time,
