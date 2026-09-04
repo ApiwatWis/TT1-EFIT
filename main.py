@@ -193,7 +193,7 @@ for shot_num in shot_lst:
         # Use stage 1 result as initial guess for stage 2
         solver.J_phi_scaled_init = solver.J_phi_scaled
 
-        # # Stage 2: first-order
+        # Stage 2: first-order
         L = np.diag([1.0,1.0])
         set_basis_and_regularization(solver, n_pressure=1, n_toroidal=1, L=L, lambda_reg=0)
         history = solver.picard_optimization(prev_R=prev_R, prev_Z=prev_Z, verbose=False)

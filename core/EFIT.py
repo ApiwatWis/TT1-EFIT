@@ -721,141 +721,45 @@ class EFIT:
 
         return
 
-    def _reconstruction_pipeline(
-            self,
-            time,
-            n1_p=2,
-            n1_g=1,
-            n2_p=1,
-            n2_g=1,
-            lambda1_reg=1e-9,
-            lambda2_reg=0.0,
-            initialize_J=True
-            ):
-        def _initialize_reconstruction():
-            # Reset reconstruction state
-            self.J_phi_scaled = None
-            self.J_phi_scaled_init = None
-            self.psi_i_plasma = None
-            self.psi_total = None
-            self.psi_axis = None
-            self.psi_edge = None
-
-            # Reset plasma solver state
-            self.plasma = PlasmaModel()
-            self.plasma.bprobe_pos = self.bprobe_pos
-
-            self.newton_solver = NewtonExtremum(
-                np.ones_like(self.grid.R), self.grid
-            )
-
-
-            self.J_phi_scaled_init = self.initialize_scaled_J(
-                self.R_center_vessel,
-                self.Z_center_vessel,
-            )
-
-
-        def _set_reconstruction_basis(
-            n_p,
-            n_g,
-            lambda_reg,
-        ):
-
-            self.plasma.lambda_reg = lambda_reg
-
-            pressure_basis = [
-                lambda R_in, psi_in, i=i:
-                    R_in * psi_in**i
-                for i in range(1, n_p + 1)
-            ]
-
-            toroidal_basis = [
-                lambda R_in, psi_in, i=i:
-                    (
-                        1.0
-                        / (self.plasma.mu0 * R_in)
-                    ) * psi_in**i
-                for i in range(1, n_g + 1)
-            ]
+    def _reconstruction_pipeline(self,time,prev_R, prev_Z):
+        def set_basis_and_regularization(n_pressure, n_toroidal, L, lambda_reg):
+            self.plasma.L = L; self.plasma.lambda_reg = lambda_reg
 
             self.plasma.set_basis(
-                pressure_basis=pressure_basis,
-                toroidal_basis=toroidal_basis,
+                pressure_basis=[
+                    lambda R_in, psi_in, i=i: R_in * psi_in**i 
+                    for i in range(1,n_pressure+1)
+                ],
+                toroidal_basis=[
+                    lambda R_in, psi_in, i=i: 1/(self.plasma.mu0*R_in) * psi_in**i
+                    for i in range(1,n_toroidal+1)
+                ]
             )
 
+        self.update_params(new_time=time)
 
-        def _run_reconstruction_stage(
-            n_p,
-            n_g,
-            lambda_reg,
-        ):
-
-            _set_reconstruction_basis(
-                n_p=n_p,
-                n_g=n_g,
-                lambda_reg=lambda_reg,
-            )
-
-            return self.picard_optimization(
-                prev_R=self.R_center_vessel,
-                prev_Z=self.Z_center_vessel,
-                verbose=False,
-            )
-
-
-        # -------------------------------------------------
-        # Update time
-        # -------------------------------------------------
-
-        self.update_params(
-            new_time=time
+        # Stage 1: higher order solver
+        set_basis_and_regularization(
+            n_pressure=2, n_toroidal=1, L=np.diag(np.ones(3)), lambda_reg=1e-11
         )
-
-        # -------------------------------------------------
-        # Initialize reconstruction
-        # -------------------------------------------------
-        if initialize_J:
-            _initialize_reconstruction()
-        else:
-            self.J_phi_scaled_init = self.J_phi_scaled
-
-        # -------------------------------------------------
-        # First reconstruction stage
-        # -------------------------------------------------
-
-        first_hist = _run_reconstruction_stage(
-            n_p=n1_p,
-            n_g=n1_g,
-            lambda_reg=lambda1_reg,
-        )
+        first_hist = self.picard_optimization(prev_R, prev_Z, verbose=False)
         self.first_num_iteration = len(first_hist['delta_psi'])
-        # -------------------------------------------------
-        # Warm-start second stage from first stage's result
-        # -------------------------------------------------
 
+        # Use stage 1 result as initial guess for stage 2
         self.J_phi_scaled_init = self.J_phi_scaled
 
-        # -------------------------------------------------
-        # Second reconstruction stage
-        # -------------------------------------------------
-
-        second_hist = _run_reconstruction_stage(
-            n_p=n2_p,
-            n_g=n2_g,
-            lambda_reg=lambda2_reg,
+        # Stage 2: first-order
+        set_basis_and_regularization(
+            n_pressure=1, n_toroidal=1, L=np.diag(np.ones(2)), lambda_reg=0
         )
+        second_hist = self.picard_optimization(prev_R, prev_Z, verbose=False)
         self.second_num_iteration = len(second_hist['delta_psi'])
-        # -------------------------------------------------
-        # Combine history into one dict
-        # -------------------------------------------------
 
+        # combine optimization history (neglect coeff)
         combined_hist = {}
         for k in first_hist.keys():
-            if k in first_hist and k in second_hist:
-                if ('alpha' in k) or ('beta' in k):
-                    continue
-                combined_hist[k] = np.concatenate((first_hist[k], second_hist[k]))
+            if ('alpha' in k) or ('beta' in k): continue
+            combined_hist[k] = np.concatenate((first_hist[k], second_hist[k]))
 
         return combined_hist
 
@@ -928,11 +832,13 @@ class EFIT:
     def step_reconstruction(
         self,
         time,
+        prev_R = 0.65,
+        prev_Z = 0.00,
         save_GEQDSK=False,
     ):
 
         # perform equilibrium reconstruction
-        reconstruction_history = self._reconstruction_pipeline(time)
+        reconstruction_history = self._reconstruction_pipeline(time, prev_R, prev_Z)
 
         # record quantities
         self._record_quantities(reconstruction_history)
