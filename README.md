@@ -72,22 +72,6 @@ of ψ at the magnetic axis.
 
 ---
 
-## Requirements
-
-- Python 3.10+
-- NumPy, SciPy
-- Matplotlib
-- PySide6
-- `freeqdsk` (GEQDSK read/write)
-- `h5py`, `pandas`, `tqdm` (batch script / diagnostics)
-- Access to TT-1 IMAS data (via `data_io.tt1_data_handling.TT1Machine`)
-
-```bash
-pip install numpy scipy matplotlib PySide6 freeqdsk h5py pandas tqdm
-```
-
----
-
 ## Usage
 
 ### GUI (interactive reconstruction)
