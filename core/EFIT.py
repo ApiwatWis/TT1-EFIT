@@ -18,32 +18,6 @@ from core.safety_factor import compute_q_profile
 from reconstruction.plasma_model import PlasmaModel
 from reconstruction.extremum_solver import NewtonExtremum
 
-### Visualization tools ###
-def plot_crossection(
-
-    tt1: TT1Machine, grid: EquilibriumGrid,
-    contour_value: np.ndarray, title: str = "", contour_label: str = ""
-    ):
-    """
-    show plot of contour on the tt1 cross-section
-    """
-    fig, ax = plt.subplots(figsize=(6, 8))
-
-    R_grid, Z_grid = np.meshgrid(grid.r_1d, grid.z_1d, indexing='ij')
-    contour = ax.contourf(R_grid, Z_grid, contour_value, levels=50, cmap='plasma')
-
-    tt1.plot_geometry(ax=ax, show_legend=False)
-
-    ax.set_xlabel('R (m)')
-    ax.set_ylabel('Z (m)')
-    ax.set_title(title)
-    ax.grid()
-    ax.set_aspect('equal', adjustable='box')
-    plt.colorbar(contour, ax=ax, label=contour_label)
-    plt.show()
-
-### EFIT class ###
-
 class EFIT:
     """
     Central class for equilibrium reconstruction that coordinates and integrates
@@ -52,7 +26,6 @@ class EFIT:
     The class's parameter <param> can be assigned directly with EFIT.<param> = <new_param>
     """
     # default parameters for initialization
-
     def default_plasma_current_density_profile(self, R, Z, R_center, Z_center, a_minor_guess=0.10):
         """
         Define the plasma density profile in `initialize_scaled_J` as simple parabolic
@@ -747,18 +720,89 @@ class EFIT:
 
         return
 
-    def step_reconstruction(
-        self,
-        time,
-        save_GEQDSK=False,
-        n1_p=2,
-        n1_g=1,
-        n2_p=1,
-        n2_g=1,
-        lambda1_reg=1e-9,
-        lambda2_reg=0.0,
-        initialize_J=True
-    ):
+    def _reconstruction_pipeline(
+            self,
+            time,
+            n1_p=2,
+            n1_g=1,
+            n2_p=1,
+            n2_g=1,
+            lambda1_reg=1e-9,
+            lambda2_reg=0.0,
+            initialize_J=True
+            ):
+        def _initialize_reconstruction():
+            # Reset reconstruction state
+            self.J_phi_scaled = None
+            self.J_phi_scaled_init = None
+            self.psi_i_plasma = None
+            self.psi_total = None
+            self.psi_axis = None
+            self.psi_edge = None
+
+            # Reset plasma solver state
+            self.plasma = PlasmaModel()
+            self.plasma.bprobe_pos = self.bprobe_pos
+
+            self.newton_solver = NewtonExtremum(
+                np.ones_like(self.grid.R), self.grid
+            )
+
+
+            self.J_phi_scaled_init = self.initialize_scaled_J(
+                self.R_center_vessel,
+                self.Z_center_vessel,
+            )
+
+
+        def _set_reconstruction_basis(
+            n_p,
+            n_g,
+            lambda_reg,
+        ):
+
+            self.plasma.lambda_reg = lambda_reg
+
+            pressure_basis = [
+                lambda R_in, psi_in, i=i:
+                    R_in * psi_in**i
+                for i in range(1, n_p + 1)
+            ]
+
+            toroidal_basis = [
+                lambda R_in, psi_in, i=i:
+                    (
+                        1.0
+                        / (self.plasma.mu0 * R_in)
+                    ) * psi_in**i
+                for i in range(1, n_g + 1)
+            ]
+
+            self.plasma.set_basis(
+                pressure_basis=pressure_basis,
+                toroidal_basis=toroidal_basis,
+            )
+
+
+        def _run_reconstruction_stage(
+            n_p,
+            n_g,
+            lambda_reg,
+        ):
+
+            _set_reconstruction_basis(
+                n_p=n_p,
+                n_g=n_g,
+                lambda_reg=lambda_reg,
+            )
+
+            return self.picard_optimization(
+                prev_R=self.R_center_vessel,
+                prev_Z=self.Z_center_vessel,
+                verbose=False,
+            )
+
+
         # -------------------------------------------------
         # Update time
         # -------------------------------------------------
@@ -771,7 +815,7 @@ class EFIT:
         # Initialize reconstruction
         # -------------------------------------------------
         if initialize_J:
-            self._initialize_reconstruction()
+            _initialize_reconstruction()
         else:
             self.J_phi_scaled_init = self.J_phi_scaled
 
@@ -779,7 +823,7 @@ class EFIT:
         # First reconstruction stage
         # -------------------------------------------------
 
-        first_hist = self._run_reconstruction_stage(
+        first_hist = _run_reconstruction_stage(
             n_p=n1_p,
             n_g=n1_g,
             lambda_reg=lambda1_reg,
@@ -795,268 +839,41 @@ class EFIT:
         # Second reconstruction stage
         # -------------------------------------------------
 
-        second_hist = self._run_reconstruction_stage(
+        second_hist = _run_reconstruction_stage(
             n_p=n2_p,
             n_g=n2_g,
             lambda_reg=lambda2_reg,
         )
 
         # -------------------------------------------------
-        # Record convergence information
+        # Combine history into one dict
         # -------------------------------------------------
 
-        self._record_convergence_history(
-            first_hist,
-            second_hist,
-        )
+        combined_hist = {}
+        for k in first_hist.keys():
+            combined_hist[k] = first_hist[k].extend(second_hist[k])
 
-        # -------------------------------------------------
-        # Find magnetic axis
-        # -------------------------------------------------
+        return combined_hist
 
-        self._find_axis(
-            second_hist
-        )
-        self.psi_edge = self.cal_psi_edge()
-        # -------------------------------------------------
-        # Calculate uncertainties (location, current, flux)
-        # -------------------------------------------------
+    def _record_quantities(self, reconstruction_history):
+        pass
+        
+    def step_reconstruction(
+        self,
+        time,
+        save_GEQDSK=False,
+    ):
 
-        self._calculate_uncertainties()
+        # perform equilibrium reconstruction
+        reconstruction_history = self._reconstruction_pipeline(time)
 
+        # record quantities
+        self._record_quantities(reconstruction_history)
 
-        # -------------------------------------------------
-        # Calculate pressure
-        # -------------------------------------------------
-
-        self._calculate_pressure()
-        self.sigma_pressure = self.plasma.calc_pressure_error(
-            self.grid, self.cov_u
-        )
-
-        # Calculate beta
-        self.beta = self.plasma.calc_beta_poloidal(
-            self.plasma_pressure, self.grid, self.snapshot['Ip'][0], self.a_minor
-        )
-
-        # save GEQDSK
+        # save geqdsk
         if save_GEQDSK: self.save_geqdsk()
-
-    def _initialize_reconstruction(self):
-        # Reset reconstruction state
-        self.J_phi_scaled = None
-        self.J_phi_scaled_init = None
-        self.psi_i_plasma = None
-        self.psi_total = None
-        self.psi_axis = None
-        self.psi_edge = None
-
-        # Reset plasma solver state
-        self.plasma = PlasmaModel()
-        self.plasma.bprobe_pos = self.bprobe_pos
-
-        self.newton_solver = NewtonExtremum(
-            np.ones_like(self.grid.R), self.grid
-        )
-
-
-        self.J_phi_scaled_init = self.initialize_scaled_J(
-            self.R_center_vessel,
-            self.Z_center_vessel,
-        )
-
-
-    def _set_reconstruction_basis(
-        self,
-        n_p,
-        n_g,
-        lambda_reg,
-    ):
-
-        self.plasma.lambda_reg = lambda_reg
-
-        pressure_basis = [
-            lambda R_in, psi_in, i=i:
-                R_in * psi_in**i
-            for i in range(1, n_p + 1)
-        ]
-
-        toroidal_basis = [
-            lambda R_in, psi_in, i=i:
-                (
-                    1.0
-                    / (self.plasma.mu0 * R_in)
-                ) * psi_in**i
-            for i in range(1, n_g + 1)
-        ]
-
-        self.plasma.set_basis(
-            pressure_basis=pressure_basis,
-            toroidal_basis=toroidal_basis,
-        )
-
-
-    def _run_reconstruction_stage(
-        self,
-        n_p,
-        n_g,
-        lambda_reg,
-    ):
-
-        self._set_reconstruction_basis(
-            n_p=n_p,
-            n_g=n_g,
-            lambda_reg=lambda_reg,
-        )
-
-        return self.picard_optimization(
-            prev_R=self.R_center_vessel,
-            prev_Z=self.Z_center_vessel,
-            verbose=False,
-        )
-
-
-    def _record_convergence_history(
-        self,
-        first_hist,
-        second_hist,
-    ):
-
-        first_delta_psi = first_hist["delta_psi"]
-        first_residual = first_hist["residual"]
-
-        second_delta_psi = second_hist["delta_psi"]
-        second_residual = second_hist["residual"]
-
-        self.delta_psi_record = (
-            first_delta_psi
-            + second_delta_psi
-        )
-
-        self.residual_record = (
-            first_residual
-            + second_residual
-        )
-
-        self.first_num_iteration = len(
-            first_delta_psi
-        )
-
-        self.second_num_iteration = len(
-            second_delta_psi
-        )
-
-        self.total_iteration = (
-            self.first_num_iteration
-            + self.second_num_iteration
-        )
-
-
-    def _find_axis(self, final_history):
-
-        self.newton_solver.update_psi(
-            self.psi_total
-        )
-
-        R0 = final_history["R_center"][-1]
-        Z0 = final_history["Z_center"][-1]
-
-        self.R_axis, self.Z_axis = (
-            self.newton_solver.find_extremum(
-                X0=(R0, Z0)
-            )
-        )
-
-        self.a_minor = (
-            final_history["a_minor"][-1]
-        )
-
-
-    def _calculate_pressure(self):
-
-        self.plasma_pressure = np.abs(
-            self.plasma.calc_plasma_pressure(
-                self.grid
-            )
-        )
-
-
-    def _calculate_uncertainties(self):
-        """
-        Propagate coefficient covariance (self.cov_u) through the
-        coefficient Jacobian (H_u) into flux, current, and
-        magnetic-axis location uncertainties.
-        """
-
-        try:
-
-                self.cov_u = self.plasma.calc_coeff_cov(
-                    self.plasma.U
-                )
-
-                H_u = self.plasma.calc_coeff_jacobian(
-                    self.grid
-                )
-
-                # Flux uncertainty
-                cov_psi = self.plasma.calc_psi_cov(
-                    self.G_plasma_matrix,
-                    self.grid,
-                    H_u,
-                    self.cov_u,
-                )
-
-                self.sigma_psi = (
-                    np.sqrt(np.diag(cov_psi))
-                    .reshape(
-                        self.grid.nr,
-                        self.grid.nz,
-                    )
-                )
-
-                # Current uncertainty
-                cov_J = H_u @ self.cov_u @ H_u.T
-
-                self.sigma_J = (
-                    np.sqrt(np.diag(cov_J))
-                    .reshape(
-                        self.grid.nr,
-                        self.grid.nz,
-                    )
-                )
-
-                # Axis location uncertainty
-                self.R_err, self.Z_err = (
-                    self.newton_solver.location_error(
-                        self.sigma_psi
-                    )
-                )
-
-                self.linAlgError = False
-
-        except np.linalg.LinAlgError:
-
-                self.linAlgError = True
-
-                self.sigma_psi = np.zeros(
-                    (
-                        self.grid.nr,
-                        self.grid.nz,
-                    )
-                )
-
-                self.sigma_J = np.zeros(
-                    (
-                        self.grid.nr,
-                        self.grid.nz,
-                    )
-                )
-
-                self.R_err = 0
-                self.Z_err = 0
-
+        
     ### GEQDSK export helpers ###
-
     #TODO: use helper from safety_factor.py
     def _trace_flux_surface(self, level):
         """
