@@ -108,7 +108,7 @@ toolbar fields:
 
 **4. Single Time Step page**
 
-![Single Time Step GUI](asset/series.pg)
+![Single Time Step GUI](asset/timeStep.png)
 
 After loading, this page shows:
 
@@ -128,7 +128,7 @@ at the new time for the same shot/run.
 
 **5. Time Series page**
 
-![Time Series GUI](asset/timeStep.png)
+![Time Series GUI](asset/series.png)
 
 After loading, this page runs the full-discharge reconstruction and shows:
 
