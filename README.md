@@ -108,6 +108,8 @@ toolbar fields:
 
 **4. Single Time Step page**
 
+![Single Time Step GUI](asset/series.pg)
+
 After loading, this page shows:
 
 - **Sidebar — AXIS**: R axis, Z axis (with propagated uncertainty), and minor radius.
@@ -125,6 +127,8 @@ Editing the **Time** field and clicking **Load** again reruns the reconstruction
 at the new time for the same shot/run.
 
 **5. Time Series page**
+
+![Time Series GUI](asset/timeStep.png)
 
 After loading, this page runs the full-discharge reconstruction and shows:
 
