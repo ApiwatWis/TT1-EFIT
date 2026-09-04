@@ -200,15 +200,3 @@ Toggle `record_pressure` / `record_psi` / `record_J` at the top of the loop to
 additionally save per-time-step contour plots to `result/<shot_num>/{pressure,psi,J}/`.
 
 ---
-
-## Known limitations / open items
-
-- Time-series export from the GUI is not yet implemented.
-- `qpsi` in GEQDSK export requires proper flux-surface averaging (some paths
-  still use placeholder zeros).
-- Vacuum toroidal field attribute path in `_cal_bcentr` needs to be wired
-  directly to `TT1Machine` instead of the current turns/coils hardcoding.
-- All 12 normal-probe (`GBP_N`) weighted residuals currently evaluate to zero —
-  suspected bug in the normal-projection row assembly or data loading.
-- GBP12T/GBP6T are being investigated as possible sign-flip/installation-error
-  outliers.
