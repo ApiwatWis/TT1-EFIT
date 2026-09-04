@@ -102,30 +102,10 @@ class EFIT:
         self.tolerance: float = 1e-3
         self.mixing_fraction: float = 0.55
 
-        self.noise_flux = lambda exp_flux: (
-            np.ones_like(np.asarray(exp_flux))
-            * 10**round(np.log10(np.max(np.abs(exp_flux))))
-            if np.asarray(exp_flux).size
-            else np.ones_like(np.asarray(exp_flux))
-        )
-
-        self.noise_tangent = lambda exp_tangent: (
-            np.ones_like(np.asarray(exp_tangent))
-            * 10**round(np.log10(np.max(np.abs(exp_tangent))))
-            if np.asarray(exp_tangent).size
-            else np.ones_like(np.asarray(exp_tangent))
-        )
-
-        self.noise_normal = lambda exp_tangent: (
-            np.ones_like(np.asarray(exp_tangent))
-            * 10**round(np.log10(np.max(np.abs(exp_tangent))))
-            if np.asarray(exp_tangent).size
-            else np.ones_like(np.asarray(exp_tangent))
-        )
-
-        self.noise_Ip = lambda exp_Ip: (
-            10**round(np.log10(np.max(np.abs(exp_Ip))))
-        )
+        self.noise_flux = lambda exp_flux: None
+        self.noise_tangent = lambda exp_tangent: None
+        self.noise_normal = lambda exp_tangent: None
+        self.noise_Ip = lambda exp_Ip: None
 
         ### load discharg and derived parameters ###
         self.tt1.load_discharge()
@@ -704,6 +684,7 @@ class EFIT:
         # reconstruction time loop
         prev_R, prev_Z = 0.65, 0.0
         for i, t in enumerate(tqdm(time_series)):
+            self.update_params(new_time=t)
 
             if not self.axis_in_vessel(prev_R, prev_Z):
                 print(f'displacement at {time_series[i]} is outside of vessel. Reinitializing!')
