@@ -916,10 +916,10 @@ class EFIT:
 
         except np.linalg.LinAlgError:
             print('LinAlgError unable to calculate error')
-            self.sigma_psi = np.zeros((self.grid.nr, self.grid.nz))
-            self.sigma_J = np.zeros_like(self.sigma_psi)
-            self.sigma_pressure = np.zeros_like(self.sigma_psi)
-            self.R_err, self.Z_err = 0.0, 0.0
+            self.sigma_psi = np.full((self.grid.nr, self.grid.nz), np.inf)
+            self.sigma_J = self.sigma_psi.copy()
+            self.sigma_pressure = self.sigma_psi.copy()
+            self.R_err, self.Z_err = np.inf, np.inf
 
             self.linAlGError = True
 
