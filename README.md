@@ -79,7 +79,7 @@ of ψ at the magnetic axis.
 The GUI is the primary way to run and inspect reconstructions interactively.
 
 ```bash
-python -m gui.main_window
+python main_gui.py
 ```
 
 **1. Load a shot**
