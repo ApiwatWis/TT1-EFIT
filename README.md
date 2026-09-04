@@ -97,6 +97,13 @@ Shot/Run numbers, and select the source IMAS files. They're copied into
 `data_io/exp_data/<shot>/<run>/`, with a prompt to overwrite if that folder already
 exists.
 
+The required IMAS files are:
+- magnetics.h5
+- master.h5
+- pf_active.h5
+- tf.h5
+- wall.h5
+
 **3. Choose a mode**
 
 The two tabs at the top switch between the analysis modes, each with its own
