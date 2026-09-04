@@ -14,7 +14,7 @@ from freeqdsk import geqdsk
 from data_io.tt1_data_handling import TT1Machine
 from core.green_matrix import GreenMatrixGenerator
 from core.equilibrium_grid import EquilibriumGrid
-from core.safety_factor import compute_q_profile
+from core.safety_factor import compute_q_profile, trace_surface
 from reconstruction.plasma_model import PlasmaModel
 from reconstruction.extremum_solver import NewtonExtremum
 
@@ -847,39 +847,13 @@ class EFIT:
         if save_GEQDSK: self.save_geqdsk()
         
     ### GEQDSK export helpers ###
-    #TODO: use helper from safety_factor.py
     def _trace_flux_surface(self, level):
-        """
-        Trace the closed contour of self.psi_total at the given flux `level`
-        and return the (R, Z) points of the segment enclosing the magnetic
-        axis -- i.e. the last closed flux surface, used for rbdry/zbdry.
-        """
-        fig, ax = plt.subplots()
-        cs = ax.contour(self.grid.R, self.grid.Z, self.psi_total, levels=[level])
-        plt.close(fig)
+        psi_spl = self.newton_solver.spl
+        pts = trace_surface(psi_spl, level, self.R_axis, self.Z_axis, self.grid)
 
-        if hasattr(cs, "allsegs"):
-            segments = cs.allsegs[0] if cs.allsegs else []
-        else:
-            segments = [
-                poly
-                for path in cs.get_paths()
-                for poly in path.to_polygons()
-            ]
-
-        if not segments:
-            warnings.warn(
-                "No closed contour found at the requested flux level; "
-                "GEQDSK boundary (rbdry/zbdry) will be empty.",
-                RuntimeWarning,
-            )
-            return np.array([]), np.array([])
-
-        axis_pt = (self.R_axis, self.Z_axis)
-        enclosing = [seg for seg in segments if Path(seg).contains_point(axis_pt)]
-        boundary = enclosing[0] if enclosing else max(segments, key=len)
-
-        return boundary[:, 0], boundary[:, 1]
+        mask = ~np.isnan(pts).any(axis=1)
+        rbdry, zbdry = pts[mask,0], pts[mask,1]
+        return rbdry, zbdry
 
     def _cal_bcentr(self): return self.plasma.mu0 /2/np.pi * self.snapshot["It"] / self.R_center_vessel * 40 * 16 # tf_turns * tf_coils_n TODO: add attribute directly to TT1Machine
 
@@ -934,7 +908,6 @@ class EFIT:
         rbdry, zbdry = self._trace_flux_surface(psi_edge)
 
         # Replace NaNs with 0.0 in all arrays written to the GEQDSK
-        # TODO: fix psi_edge all nans should be gone
         arrays = {
             "fpol": fpol,
             "pres": pres,
@@ -980,7 +953,7 @@ class EFIT:
             pres=pres,                                # Pressure p(psi)
             ffprime=ffprime,                          # F * dF/dpsi
             pprime=pprime,                             # dp/dpsi
-            psi=self.psi_total,                       # 2D psi(R,Z)
+            psi=psi,                       # 2D psi(R,Z)
             qpsi=qpsi,                                 # Safety factor q(psi)
             nbdry=len(rbdry),                          # Number of boundary points
             nlim=len(self.lim_inner_surface_r),        # Number of limiter points
