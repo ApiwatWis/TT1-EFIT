@@ -638,8 +638,6 @@ class EFIT:
                 plt.savefig(os.path.join(save_path, str(iteration)))
                 plt.close(fig)
 
-        if delta_psi_ > self.tolerance:
-            warnings.warn(f"Unable to acheive convergence at time: {self._current_time} s", RuntimeWarning)
         # add iterations to history dict
         history_dict["iteration"] = np.arange(0, iteration+1, 1)
         self.psi_total = self.psi_i_plasma + self.psi_coils
@@ -1009,71 +1007,11 @@ class EFIT:
 
 
 if __name__ == "__main__":
-    # quick tests
+    from core.weight import calc_sigma_preshot
 
-    tt1 = TT1Machine(shot = 1641, run = 1003)
-    flux_loop_indices = slice(None,5)
+    shot_num, run_num = 4398, 1003
+    solver = EFIT(shot_num, run_num)
+    solver.set_sigma(calc_sigma_preshot()[0])
 
-    probe_indices = [0,3,6,9]
-
-    self = EFIT(tt1)
-    self.tolerance = 1e-4
-
-    # --- time 1 ---
-    snapshot = self.load_snapshot(time = 340/1000)
-
-    history = self.picard_optimization(prev_R=self.R_center_vessel, prev_Z=self.Z_center_vessel)
-    
-    # Assuming your TT1Machine instance is named `tt1`
-    psi_edge = self.cal_psi_edge()
-
-    self.plasma.plot_flux_map(
-        grid=self.grid, 
-        psi_total=self.psi_total, 
-        psi_edge=psi_edge, 
-        machine=tt1,               # Pass the TT-1 machine data
-        added_text=f'psi_total at t = {340:.2f} ms',
-        show_grid=True,
-        show_legend=False
-    )
-
-    # --- time 2 ---
-    self.update_params(new_time = 380/1000, new_flux_loop_indices=[0,1,4,5,6])
-    history = self.picard_optimization(prev_R=self.R_center_vessel, prev_Z=self.Z_center_vessel)
-    psi_edge = self.cal_psi_edge()
-
-    self.plasma.plot_flux_map(
-        grid=self.grid, 
-        psi_total=self.psi_total, 
-        psi_edge=psi_edge, 
-        machine=tt1,               # Pass the TT-1 machine data
-        added_text=f'psi_total at t = {380:.2f} ms',
-        show_grid=True,
-        show_legend=False
-    )
-
-    def plot_helper(history: dict, key: str, ax=None):
-
-        if ax is None:
-            fig, ax = plt.subplots(1, figsize=(8, 6))
-
-        ax.plot(history["iteration"], history[key], ".-")
-        ax.set_xlabel("iteration")
-        ax.set_ylabel(key)
-
-        return ax
-
-    fig, ax = plt.subplots(nrows=5, ncols=1, sharex=True, figsize=(12,10))
-
-    plot_helper(history, "R_center", ax=ax[0])
-    plot_helper(history, "Z_center", ax=ax[1])
-    plot_helper(history, "a_minor", ax=ax[2])
-    plot_helper(history, "delta_psi", ax=ax[4])
-    plot_helper(history, "residual", ax=ax[3])
-
-
-    fig.suptitle(f"Optimization at t = {self._current_time * 1000:.2f} ms")
-    plt.tight_layout()
-    plt.show()
-
-    print(history)
+    fig, ax = plt.subplots(1,1,figsize=(8,6))
+    ax.contourf(solver.grid.R, solver.grid.Z, solver.psi_total)
