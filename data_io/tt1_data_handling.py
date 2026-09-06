@@ -397,20 +397,15 @@ class TT1Machine:
 
     def plot_geometry(self, ax=None, show_legend=True):
         """Plots the vessel wall, limiters, PF coils, and magnetic sensors.
-        
         Args:
             ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
-            t1 (float, optional): The start time for the plot.
-            t2 (float, optional): The end time for the plot.
-            show_legend (bool): Whether to draw the legend.
-            
+            show_legend (bool): Whether to draw the legend (Mirnov probes, flux loops, hdf coils)
+                                and label the ohf PF coils with text.
         Returns:
             matplotlib.axes.Axes: The axes object containing the plot.
         """
         import matplotlib.pyplot as plt
         import matplotlib.patches as patches
-
-        color_cycle = ['k', 'r', 'b', 'g', 'c', 'm', 'y']  # black, red, blue, green, cyan, magenta, yellow
 
         # 1. Check if an axis was passed in. If not, create one.
         if ax is None:
@@ -420,38 +415,53 @@ class TT1Machine:
             is_standalone = False
 
         # Plot Limiters
-        for i, lim in enumerate(self.wall.limiter):
+        for lim in self.wall.limiter:
             if len(lim.r) > 0 and len(lim.z) > 0:
-                ax.plot(lim.r, lim.z, 'grey', linewidth=1, label=lim.name if i == 0 else "")
+                ax.plot(lim.r, lim.z, 'grey', linewidth=1)
 
         # Plot Vessel
-        for i, ves in enumerate(self.wall.vessel):
+        for ves in self.wall.vessel:
             if len(ves.r) > 0 and len(ves.z) > 0:
-                ax.plot(ves.r, ves.z, 'k-', linewidth=2, label=ves.name if i == 0 else "")
+                ax.plot(ves.r, ves.z, 'k-', linewidth=2)
 
-        # Plot B-probes
+        # Plot B-probes (Mirnov probes)
         if self.magnetics.b_field_pol_probe:
             R_bprobe = [probe.position.r for probe in self.magnetics.b_field_pol_probe]
             Z_bprobe = [probe.position.z for probe in self.magnetics.b_field_pol_probe]
-            ax.plot(R_bprobe, Z_bprobe, 'bs', markersize=4, label='B-probes')
+            ax.plot(R_bprobe, Z_bprobe, 'bs', markersize=4, label='Mirnov probes')
 
         # Plot flux loops
         if self.magnetics.flux_loop:
             R_flux = []
             Z_flux = []
             for loop in self.magnetics.flux_loop:
-                if len(loop.position) > 0:
+                if 'FL' in loop.identifier and len(loop.position) > 0:
                     R_flux.append(loop.position[0].r)
                     Z_flux.append(loop.position[0].z)
             if R_flux:
                 ax.plot(R_flux, Z_flux, 'ro', markersize=4, label='Flux loops')
 
         # Plot PF coils
+        hdf_labeled = False
         for i, coil in enumerate(self.pf_active.coil):
-            Total_element = len(coil.element)
-            # Optional: Comment out the print statement if it gets too noisy during overlays
-            # print(f"Coil: {coil.name}, Total Elements: {Total_element}") 
-            for j, elem in enumerate(coil.element):          
+            if 'hdf' in coil.name:
+                # Plot hdf coils as a single line through element centers, label once for legend
+                R_coords = [elem.r for elem in coil.element]
+                Z_coords = [elem.z for elem in coil.element]
+                if R_coords and Z_coords:
+                    ax.plot(
+                        R_coords, Z_coords,
+                        color='green', linewidth=2,
+                        label='HDF coils' if not hdf_labeled else ""
+                    )
+                    hdf_labeled = True
+                continue
+
+            r_top_label = None
+            z_top_label = None
+            max_z_top = -float('inf')
+
+            for elem in coil.element:
                 r_center = elem.r
                 z_center = elem.z
                 width = elem.dr
@@ -461,24 +471,40 @@ class TT1Machine:
                 z_lower_left = z_center - (height / 2)
 
                 rect_patch = patches.Rectangle(
-                    (r_lower_left, z_lower_left), 
-                    width, 
-                    height, 
-                    linewidth=1, 
-                    edgecolor='brown', 
-                    facecolor=color_cycle[i % len(color_cycle)], 
-                    label=f'PF Coils ({coil.name})' if j == 0 else "",
-                    alpha=0.6                    
+                    (r_lower_left, z_lower_left),
+                    width,
+                    height,
+                    linewidth=1,
+                    edgecolor='brown',
+                    facecolor='none',
+                    alpha=0.6
                 )
-                ax.add_patch(rect_patch)            
+                ax.add_patch(rect_patch)
+
+                # Track the topmost point across all elements of this coil
+                elem_top = z_center + height / 2
+                if elem_top > max_z_top:
+                    max_z_top = elem_top
+                    r_top_label = r_center
+                    z_top_label = elem_top
+
+            # Label the coil with text on top of its highest element
+            if show_legend and r_top_label is not None:
+                ax.text(
+                    r_top_label + 0.025,
+                    z_top_label + 0.02,
+                    coil.name,
+                    fontsize=12,
+                    va='bottom',
+                    ha='center',
+                    color='black',
+                    fontweight='bold'
+                )
 
         # 2. Set spatial properties that apply whether overlayed or standalone
         ax.set_aspect('equal')
-        
         if show_legend:
-            # When overlaying, you might want to adjust the bbox_to_anchor 
-            # so it doesn't overlap with other legends.
-            ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+            ax.legend(loc='best')
 
         # 3. Only add standard titles/labels and call plt.show() if it is not an overlay
         if is_standalone:
