@@ -517,22 +517,28 @@ class TT1Machine:
             plt.show()
 
         return ax
-    
+        
     def plot_diagnostics(self, ax=None, show_legend=True):
         """Plots the vessel wall, limiters, flux loops, and Mirnov probes.
         Args:
             ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
-            show_legend (bool): Whether to draw the legend (Mirnov probes, flux loops, limiter surface).
+            show_legend (bool): Whether to draw the legend and text labels for each diagnostic.
         Returns:
             matplotlib.axes.Axes: The axes object containing the plot.
         """
         import matplotlib.pyplot as plt
+        import numpy as np
 
         if ax is None:
             fig, ax = plt.subplots(figsize=(6, 8))
             is_standalone = True
         else:
             is_standalone = False
+
+        # Center point for circumferential label placement
+        center_r, center_z = 0.65, 0.00
+        probe_label_radius = 0.29
+        flux_label_radius = 0.31
 
         # Plot Vessel
         for ves in self.wall.vessel:
@@ -545,6 +551,64 @@ class TT1Machine:
             Z_bprobe = [probe.position.z for probe in self.magnetics.b_field_pol_probe]
             ax.plot(R_bprobe, Z_bprobe, 'bs', markersize=4, label='Mirnov probes')
 
+
+            # Add T (theta) and N (radial) direction arrows for the 3rd probe
+            probe3 = self.magnetics.b_field_pol_probe[2]
+            r3 = probe3.position.r
+            z3 = probe3.position.z
+
+            theta3 = np.arctan2(z3 - center_z, r3 - center_r)
+
+            # Unit vectors: N is radial (points away from center), T is tangential (theta direction)
+            n_hat = np.array([np.cos(theta3), np.sin(theta3)])
+            t_hat = np.array([-np.sin(theta3), np.cos(theta3)])
+
+            arrow_len = 0.06
+
+            ax.annotate(
+                '', xy=(r3 + arrow_len * n_hat[0], z3 + arrow_len * n_hat[1]),
+                xytext=(r3, z3),
+                arrowprops=dict(arrowstyle='->', color='blue', linewidth=1.5)
+            )
+            ax.text(
+                r3 + (arrow_len + 0.015) * n_hat[0],
+                z3 + (arrow_len + 0.015) * n_hat[1],
+                'N', fontsize=8, color='blue', fontweight='bold',
+                va='center', ha='center'
+            )
+
+            ax.annotate(
+                '', xy=(r3 + arrow_len * t_hat[0], z3 + arrow_len * t_hat[1]),
+                xytext=(r3, z3),
+                arrowprops=dict(arrowstyle='->', color='blue', linewidth=1.5)
+            )
+            ax.text(
+                r3 + (arrow_len + 0.015) * t_hat[0],
+                z3 + (arrow_len + 0.015) * t_hat[1],
+                'T', fontsize=8, color='blue', fontweight='bold',
+                va='center', ha='center'
+            )
+
+            if show_legend:
+                for probe in self.magnetics.b_field_pol_probe:
+                    r_p = probe.position.r
+                    z_p = probe.position.z
+
+                    theta = np.arctan2(z_p - center_z, r_p - center_r)
+                    r_label = center_r + probe_label_radius * np.cos(theta)
+                    z_label = center_z + probe_label_radius * np.sin(theta)
+
+                    ax.text(
+                        r_label,
+                        z_label,
+                        probe.identifier.upper()[:-1],
+                        fontsize=7,
+                        va='center',
+                        ha='center',
+                        color='blue',
+                        fontweight='bold'
+                    )
+
         # Plot flux loops
         if self.magnetics.flux_loop:
             R_flux = []
@@ -555,6 +619,27 @@ class TT1Machine:
                     Z_flux.append(loop.position[0].z)
             if R_flux:
                 ax.plot(R_flux, Z_flux, 'ro', markersize=4, label='Flux loops')
+
+            if show_legend:
+                for loop in self.magnetics.flux_loop:
+                    if 'FL' in loop.identifier and len(loop.position) > 0:
+                        r_f = loop.position[0].r
+                        z_f = loop.position[0].z
+
+                        theta = np.arctan2(z_f - center_z, r_f - center_r)
+                        r_label = center_r + flux_label_radius * np.cos(theta)
+                        z_label = center_z + flux_label_radius * np.sin(theta)
+
+                        ax.text(
+                            r_label,
+                            z_label,
+                            loop.identifier,
+                            fontsize=7,
+                            va='center',
+                            ha='center',
+                            color='red',
+                            fontweight='bold'
+                        )
 
         # Plot Limiters
         plot_lim_flag = False
@@ -567,8 +652,6 @@ class TT1Machine:
                 plot_lim_flag = True
 
         ax.set_aspect('equal')
-        if show_legend:
-            ax.legend(loc='lower left', ncols=2)
 
         if is_standalone:
             ax.set_xlabel('R [m]')
@@ -579,7 +662,7 @@ class TT1Machine:
             plt.show()
 
         return ax
-
+    
     def plot_geometry(self, ax=None, show_legend=True):
         """Plots the vessel wall, limiters, PF coils, and magnetic sensors.
         Args:
