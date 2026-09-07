@@ -537,8 +537,8 @@ class TT1Machine:
 
         # Center point for circumferential label placement
         center_r, center_z = 0.65, 0.00
-        probe_label_radius = 0.29
-        flux_label_radius = 0.31
+        probe_label_radius = 0.28
+        flux_label_radius = 0.32
 
         # Plot Vessel
         for ves in self.wall.vessel:
@@ -602,7 +602,7 @@ class TT1Machine:
                         r_label,
                         z_label,
                         probe.identifier.upper()[:-1],
-                        fontsize=7,
+                        fontsize=9,
                         va='center',
                         ha='center',
                         color='blue',
@@ -634,12 +634,45 @@ class TT1Machine:
                             r_label,
                             z_label,
                             loop.identifier,
-                            fontsize=7,
+                            fontsize=9,
                             va='center',
                             ha='center',
                             color='red',
                             fontweight='bold'
                         )
+
+            # Plot HCN interferometer chords (hardcoded for now)
+        hcn_chords = [
+            {'identifier': 'HCN1', 'r1': 0.610, 'z1': 0.400, 'r2': 0.610, 'z2': -0.400},
+            {'identifier': 'HCN2', 'r1': 0.650, 'z1': 0.400, 'r2': 0.650, 'z2': -0.400},
+            {'identifier': 'HCN3', 'r1': 0.690, 'z1': 0.400, 'r2': 0.690, 'z2': -0.400},
+        ]
+
+        hcn_labeled = False
+        for chord in hcn_chords:
+            ax.plot(
+                [chord['r1'], chord['r2']],
+                [chord['z1'], chord['z2']],
+                color='green', linewidth=1.5, linestyle='--',
+                label='HCN interferometer' if not hcn_labeled else ''
+            )
+            hcn_labeled = True
+
+            if show_legend:
+                r_mid = (chord['r1'] + chord['r2']) / 2
+
+                ax.text(
+                    r_mid - 0.002,
+                    0.0,
+                    chord['identifier'],
+                    fontsize=9,
+                    va='bottom',
+                    ha='center',
+                    color='green',
+                    fontweight='bold',
+                    rotation=-45,
+                    backgroundcolor='white',
+                )
 
         # Plot Limiters
         plot_lim_flag = False
