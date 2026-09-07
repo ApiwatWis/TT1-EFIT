@@ -454,7 +454,7 @@ class TT1Machine:
                         ax.text(
                             r_label,
                             z_label,
-                            coil.name,
+                            coil.name.upper(),
                             fontsize=8,
                             va='center',
                             ha='center',
@@ -497,9 +497,9 @@ class TT1Machine:
             if show_legend and r_top_label is not None:
                 ax.text(
                     r_top_label + 0.025,
-                    z_top_label + 0.02,
-                    coil.name,
-                    fontsize=12,
+                    z_top_label + 0.01,
+                    coil.name.upper(),
+                    fontsize=10,
                     va='bottom',
                     ha='center',
                     color='black',
