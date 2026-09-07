@@ -395,66 +395,71 @@ class TT1Machine:
         for bp in self.magnetics.b_field_tor_probe:
             print(f"B-Probe: {bp.identifier} -> R: {bp.position.r:.4f}, Z: {bp.position.z:.4f}")
 
-    def plot_geometry(self, ax=None, show_legend=True):
-        """Plots the vessel wall, limiters, PF coils, and magnetic sensors.
+    def plot_pf_coils(self, ax=None, show_legend=True):
+        """Plots the PF coils (ohf coils as boxes with text labels, hdf coils as green lines with text labels).
         Args:
             ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
-            show_legend (bool): Whether to draw the legend (Mirnov probes, flux loops, hdf coils)
-                                and label the ohf PF coils with text.
+            show_legend (bool): Whether to draw text labels for the ohf and hdf coils.
         Returns:
             matplotlib.axes.Axes: The axes object containing the plot.
         """
         import matplotlib.pyplot as plt
         import matplotlib.patches as patches
+        import numpy as np
 
-        # 1. Check if an axis was passed in. If not, create one.
         if ax is None:
             fig, ax = plt.subplots(figsize=(6, 8))
             is_standalone = True
         else:
             is_standalone = False
 
-        # Plot Limiters
-        for lim in self.wall.limiter:
-            if len(lim.r) > 0 and len(lim.z) > 0:
-                ax.plot(lim.r, lim.z, 'grey', linewidth=1)
-
         # Plot Vessel
         for ves in self.wall.vessel:
             if len(ves.r) > 0 and len(ves.z) > 0:
                 ax.plot(ves.r, ves.z, 'k-', linewidth=2)
 
-        # Plot B-probes (Mirnov probes)
-        if self.magnetics.b_field_pol_probe:
-            R_bprobe = [probe.position.r for probe in self.magnetics.b_field_pol_probe]
-            Z_bprobe = [probe.position.z for probe in self.magnetics.b_field_pol_probe]
-            ax.plot(R_bprobe, Z_bprobe, 'bs', markersize=4, label='Mirnov probes')
+        # Plot Limiters
+        plot_lim_flag = False
+        for lim in self.wall.limiter:
+            if len(lim.r) > 0 and len(lim.z) > 0:
+                ax.plot(
+                    lim.r, lim.z, 'grey', linewidth=1,
+                    label='limiter surface' if not plot_lim_flag else ''
+                )
+                plot_lim_flag = True
 
-        # Plot flux loops
-        if self.magnetics.flux_loop:
-            R_flux = []
-            Z_flux = []
-            for loop in self.magnetics.flux_loop:
-                if 'FL' in loop.identifier and len(loop.position) > 0:
-                    R_flux.append(loop.position[0].r)
-                    Z_flux.append(loop.position[0].z)
-            if R_flux:
-                ax.plot(R_flux, Z_flux, 'ro', markersize=4, label='Flux loops')
+        # Center point and label radius for hdf coils, placed on a circumferential line
+        center_r, center_z = 0.65, 0.00
+        hdf_label_radius = 0.35  # larger than the ohf coil label offsets
 
-        # Plot PF coils
-        hdf_labeled = False
         for i, coil in enumerate(self.pf_active.coil):
             if 'hdf' in coil.name:
-                # Plot hdf coils as a single line through element centers, label once for legend
+                # Plot hdf coils as a single line through element centers
                 R_coords = [elem.r for elem in coil.element]
                 Z_coords = [elem.z for elem in coil.element]
                 if R_coords and Z_coords:
-                    ax.plot(
-                        R_coords, Z_coords,
-                        color='green', linewidth=2,
-                        label='HDF coils' if not hdf_labeled else ""
-                    )
-                    hdf_labeled = True
+                    ax.plot(R_coords, Z_coords, color='brown', linewidth=2)
+
+                    # Label the coil on a circle of constant radius around (center_r, center_z),
+                    # at the same angle as the coil's midpoint
+                    if show_legend:
+                        mid_idx = len(R_coords) // 2
+                        r_mid = R_coords[mid_idx]
+                        z_mid = Z_coords[mid_idx]
+
+                        theta = np.arctan2(z_mid - center_z, r_mid - center_r)
+                        r_label = center_r + hdf_label_radius * np.cos(theta)
+                        z_label = center_z + hdf_label_radius * np.sin(theta)
+
+                        ax.text(
+                            r_label,
+                            z_label,
+                            coil.name,
+                            fontsize=8,
+                            va='center',
+                            ha='center',
+                            fontweight='bold'
+                        )
                 continue
 
             r_top_label = None
@@ -501,12 +506,70 @@ class TT1Machine:
                     fontweight='bold'
                 )
 
-        # 2. Set spatial properties that apply whether overlayed or standalone
+        ax.set_aspect('equal')
+
+        if is_standalone:
+            ax.set_xlabel('R [m]')
+            ax.set_ylabel('Z [m]')
+            ax.grid(True)
+            plt.title('PF Coils')
+            plt.tight_layout()
+            plt.show()
+
+        return ax
+    
+    def plot_diagnostics(self, ax=None, show_legend=True):
+        """Plots the vessel wall, limiters, flux loops, and Mirnov probes.
+        Args:
+            ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
+            show_legend (bool): Whether to draw the legend (Mirnov probes, flux loops, limiter surface).
+        Returns:
+            matplotlib.axes.Axes: The axes object containing the plot.
+        """
+        import matplotlib.pyplot as plt
+
+        if ax is None:
+            fig, ax = plt.subplots(figsize=(6, 8))
+            is_standalone = True
+        else:
+            is_standalone = False
+
+        # Plot Vessel
+        for ves in self.wall.vessel:
+            if len(ves.r) > 0 and len(ves.z) > 0:
+                ax.plot(ves.r, ves.z, 'k-', linewidth=2)
+
+        # Plot B-probes (Mirnov probes)
+        if self.magnetics.b_field_pol_probe:
+            R_bprobe = [probe.position.r for probe in self.magnetics.b_field_pol_probe]
+            Z_bprobe = [probe.position.z for probe in self.magnetics.b_field_pol_probe]
+            ax.plot(R_bprobe, Z_bprobe, 'bs', markersize=4, label='Mirnov probes')
+
+        # Plot flux loops
+        if self.magnetics.flux_loop:
+            R_flux = []
+            Z_flux = []
+            for loop in self.magnetics.flux_loop:
+                if 'FL' in loop.identifier and len(loop.position) > 0:
+                    R_flux.append(loop.position[0].r)
+                    Z_flux.append(loop.position[0].z)
+            if R_flux:
+                ax.plot(R_flux, Z_flux, 'ro', markersize=4, label='Flux loops')
+
+        # Plot Limiters
+        plot_lim_flag = False
+        for lim in self.wall.limiter:
+            if len(lim.r) > 0 and len(lim.z) > 0:
+                ax.plot(
+                    lim.r, lim.z, 'grey', linewidth=1,
+                    label='limiter surface' if not plot_lim_flag else ''
+                )
+                plot_lim_flag = True
+
         ax.set_aspect('equal')
         if show_legend:
-            ax.legend(loc='best')
+            ax.legend(loc='lower left', ncols=2)
 
-        # 3. Only add standard titles/labels and call plt.show() if it is not an overlay
         if is_standalone:
             ax.set_xlabel('R [m]')
             ax.set_ylabel('Z [m]')
@@ -515,7 +578,37 @@ class TT1Machine:
             plt.tight_layout()
             plt.show()
 
-        # 4. Return the axes so the calling script can continue to modify it
+        return ax
+
+    def plot_geometry(self, ax=None, show_legend=True):
+        """Plots the vessel wall, limiters, PF coils, and magnetic sensors.
+        Args:
+            ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
+            show_legend (bool): Whether to draw legends and text labels for all plotted elements.
+        Returns:
+            matplotlib.axes.Axes: The axes object containing the plot.
+        """
+        import matplotlib.pyplot as plt
+
+        if ax is None:
+            fig, ax = plt.subplots(figsize=(6, 8))
+            is_standalone = True
+        else:
+            is_standalone = False
+
+        self.plot_diagnostics(ax=ax, show_legend=show_legend)
+        self.plot_pf_coils(ax=ax, show_legend=show_legend)
+
+        ax.set_aspect('equal')
+
+        if is_standalone:
+            ax.set_xlabel('R [m]')
+            ax.set_ylabel('Z [m]')
+            ax.grid(True)
+            plt.title('Wall and Magnetic Sensors')
+            plt.tight_layout()
+            plt.show()
+
         return ax
 
     def get_discharge_time(self, discharge_current: float = 2000) -> tuple[float, float]:
