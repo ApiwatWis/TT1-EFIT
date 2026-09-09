@@ -184,6 +184,10 @@ class EFIT:
         self.noise_normal = lambda exp_bprobe: sigma_normal * np.inf
         self.noise_Ip = lambda exp_Ip: sigma_Ip * np.inf
 
+        self.weights = 1/np.concatenate(
+            self.noise_flux(0), self.noise_tangent(0), self.noise_normal(0), self.noise_Ip(0)
+        )
+
     # BUG: this checking function is incomplete for other variables beside snapshot
     def _check_existance(self, param):
         """
