@@ -503,6 +503,21 @@ class EFIT:
 
         return R_cen, Z_cen
 
+    def cal_J_centroid_sigma(self):
+        J = self.J_phi_scaled
+        sigma_J = self.sigma_J
+
+        ip = np.sum(J)
+
+        # Current centroids
+        R_c = np.sum(J * self.grid.R) / ip
+        Z_c = np.sum(J * self.grid.Z) / ip
+
+        sigma_r = np.sqrt(np.sum(((self.grid.R - R_c) * sigma_J)**2)) / ip
+        sigma_z = np.sqrt(np.sum(((self.grid.Z - Z_c) * sigma_J)**2)) / ip
+
+        return sigma_r, sigma_z
+    
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
         self._check_existance(self.snapshot)
@@ -689,14 +704,9 @@ class EFIT:
             shot = f.require_group(f'shots/{self.tt1.shot}')
 
             data = {
-                "time": self.plasma_disp["time"],
-                "R_axis": self.plasma_disp["R_axis"],
-                "Z_axis": self.plasma_disp["Z_axis"],
-                "a_minor": self.plasma_disp["a_minor"],
-                "R_err": self.plasma_disp["R_err"],
-                "Z_err": self.plasma_disp["Z_err"],
-                "J_Rc": self.plasma_disp['J_Rc'],
-                "J_Zc": self.plasma_disp['J_Zc']
+                **self.plasma_disp,
+                **self.opt_signal,
+                **self.plasma_signal,
             }
 
             for name, values in data.items():
@@ -719,6 +729,7 @@ class EFIT:
             'R_axis', 'Z_axis', 'a_minor',
             'R_err', 'Z_err',
             'J_Rc', 'J_Zc',
+            'J_Rc_err', 'J_Zc_err',
             'beta',
         )
 
@@ -759,7 +770,7 @@ class EFIT:
 
             plasma_disp[i] = [
                 self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, 
-                self.J_Rc, self.J_Zc,
+                self.J_Rc, self.J_Zc, self.J_Rc_err, self.J_Zc_err,
                 self.beta
             ]
             opt_signal[i] = self.plasma.A @ self.plasma.U
@@ -778,8 +789,8 @@ class EFIT:
         self.plasma_signal = cvt_dict_helper(signal_names, plasma_signal)
 
         if save_hdf5:
-            self.export_hdf5(filename=os.path.join('hdf5',f'{self.tt1.shot}'))
-            
+            self.export_hdf5(filename=os.path.join('hdf5',f'{self.tt1.shot}.h5'))
+
         return
 
     def _reconstruction_pipeline(self,time,prev_R, prev_Z):
@@ -888,6 +899,7 @@ class EFIT:
 
             self.linAlGError = True
 
+        self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
         return
             
     def step_reconstruction(
