@@ -5,6 +5,7 @@ import os
 import warnings
 import pickle
 
+import h5py
 from scipy import interpolate as interp
 from scipy.integrate import quad
 from matplotlib.path import Path
@@ -176,7 +177,7 @@ class EFIT:
         # flux edge
         self.psi_edge: float = None
 
-    def set_sigma(self,sigma):
+    def set_sigma(self,sigma, print_weights=False):
         (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
 
         self.noise_flux = lambda exp_flux: sigma_flux
@@ -185,8 +186,18 @@ class EFIT:
         self.noise_Ip = lambda exp_Ip: sigma_Ip * np.inf
 
         self.weights = 1/np.concatenate(
-            self.noise_flux(0), self.noise_tangent(0), self.noise_normal(0), self.noise_Ip(0)
+            (self.noise_flux(0), self.noise_tangent(0), self.noise_normal(0), [self.noise_Ip(0)])
         )
+
+        if print_weights:
+            diagnostic_names = (
+                [self.tt1.magnetics.flux_loop[i].identifier.upper() for i in range(5)]
+                + [self.tt1.magnetics.b_field_pol_probe[i].identifier.upper() for i in range(12)]
+                + [self.tt1.magnetics.b_field_pol_probe[i].identifier.upper() for i in range(12)]
+                + ["Ip"]
+            )
+            for diagnostic, weight in zip(diagnostic_names, self.weights):
+                print(f"{diagnostic}: weight = {weight:.6e}")
 
     # BUG: this checking function is incomplete for other variables beside snapshot
     def _check_existance(self, param):
@@ -673,7 +684,31 @@ class EFIT:
         )
         return displacement < 0.20 # minor radius of TT1 TODO: prevent hard code
 
-    def series_reconstruction(self, time_step=2e-3, save_GEQDSK=False):
+    def export_hdf5(self, filename):
+        with h5py.File(filename, 'a') as f:
+            shot = f.require_group(f'shots/{self.tt1.shot}')
+
+            data = {
+                "time": self.plasma_disp["time"],
+                "R_axis": self.plasma_disp["R_axis"],
+                "Z_axis": self.plasma_disp["Z_axis"],
+                "a_minor": self.plasma_disp["a_minor"],
+                "R_err": self.plasma_disp["R_err"],
+                "Z_err": self.plasma_disp["Z_err"],
+                "J_Rc": self.plasma_disp['J_Rc'],
+                "J_Zc": self.plasma_disp['J_Zc']
+            }
+
+            for name, values in data.items():
+                if name in shot: del shot[name]
+                shot.create_dataset(name, data=np.asarray(values))
+
+    def series_reconstruction(
+            self, 
+            time_step=2e-3,
+            save_GEQDSK=False,
+            save_hdf5=None,
+            ):
         #TODO: keep only linAlgError == False
         # calculate discharge time and end
         self.t1, self.t2 = self.tt1.get_discharge_time()
@@ -742,6 +777,9 @@ class EFIT:
         self.opt_signal = cvt_dict_helper(signal_names, opt_signal)
         self.plasma_signal = cvt_dict_helper(signal_names, plasma_signal)
 
+        if save_hdf5:
+            self.export_hdf5(filename=os.path.join('hdf5',f'{self.tt1.shot}'))
+            
         return
 
     def _reconstruction_pipeline(self,time,prev_R, prev_Z):
