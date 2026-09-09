@@ -247,7 +247,7 @@ class PlasmaModel:
 
             integral = np.array([
                 quad(
-                    lambda psi: self.pressure_basis[i](grid.R[idx], psi) / grid.R[idx],
+                    lambda psi: self.pressure_basis[i](1, psi),
                     0, psi_n_val
                 )[0]
                 for i in range(self.num_pressure_basis)
