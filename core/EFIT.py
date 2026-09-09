@@ -10,6 +10,7 @@ from scipy.integrate import quad
 from matplotlib.path import Path
 from typing import Callable
 from freeqdsk import geqdsk
+from matplotlib.ticker import ScalarFormatter
 
 from data_io.tt1_data_handling import TT1Machine
 from core.green_matrix import GreenMatrixGenerator
@@ -995,6 +996,72 @@ class EFIT:
                 )
         
         return
+
+    ### Plotting functions ###
+    def draw_contourf(self, ax, values, contour_label): 
+        R, Z, field = values
+    
+        contourf = ax.contourf(
+            R,
+            Z,
+            field,
+            cmap="magma",
+            levels=20
+        )
+    
+        # -------------------------------------------------
+        # Magnetic axis marker
+        # -------------------------------------------------
+    
+        ax.plot(self.R_axis, self.Z_axis, marker='x', color='white', markersize=12)
+    
+        # -------------------------------------------------
+        # Limiters
+        # -------------------------------------------------
+    
+        for i, lim in enumerate(self.tt1.wall.limiter):
+            if len(lim.r) > 0 and len(lim.z) > 0:
+                ax.plot(lim.r, lim.z, 'grey', linewidth=1, label=lim.name if i == 0 else "")
+    
+        # -------------------------------------------------
+        # Vessel
+        # -------------------------------------------------
+    
+        for i, ves in enumerate(self.tt1.wall.vessel):
+            if len(ves.r) > 0 and len(ves.z) > 0:
+                ax.plot(ves.r, ves.z, '-', color='grey', linewidth=2, label=ves.name if i == 0 else "")
+
+        # LCFS
+        ax.contour(self.grid.R, self.grid.Z, self.psi_total, levels=[self.psi_edge], 
+                colors='white', linewidths=1, linestyles='--')
+    
+        ax.set_aspect("equal")
+        ax.tick_params(labelsize=8)
+    
+        cbar = ax.figure.colorbar(
+            contourf,
+            ax=ax,
+            fraction=0.046,
+            pad=0.04,
+        )
+    
+        cbar.set_label(contour_label, fontsize=8)
+        cbar.ax.tick_params(labelsize=7)
+    
+        # Scientific notation with a single multiplier at the top
+        formatter = ScalarFormatter(useMathText=False)
+        formatter.set_scientific(True)
+        formatter.set_powerlimits((0, 0))
+    
+        cbar.ax.yaxis.set_major_formatter(formatter)
+    
+        # Force plain "1e-3" instead of "×10⁻³"
+        cbar.ax.yaxis.get_offset_text().set_fontsize(7)
+
+
+        ax.set_xlim(self.grid.R[0, 0], self.grid.R[-1, 0])
+        ax.set_ylim(self.grid.Z[0, 0], self.grid.Z[0, -1])
+        return contourf
 
 
 if __name__ == "__main__":
