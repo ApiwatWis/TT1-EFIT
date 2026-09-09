@@ -476,6 +476,16 @@ class EFIT:
         self.psi_edge = np.min(psi_at_limiter)  
         return self.psi_edge
 
+    def cal_J_centroid(self):
+        """
+        Calculate the centroid location of current density
+        """
+
+        ip = np.sum(self.J_phi_scaled)
+        R_cen = np.sum(self.J_phi_scaled * self.grid.R) / ip
+        Z_cen = np.sum(self.J_phi_scaled * self.grid.Z) / ip
+
+        return R_cen, Z_cen
 
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
@@ -567,10 +577,13 @@ class EFIT:
             # calculate change in norm of psi from last iteration    
 
             # store in history
+            self.J_Rc, self.J_Zc = self.cal_J_centroid()
             params = {
                 "psi_axis": psi_axis,
                 "R_center": macro_quant["R_axis"], "Z_center": macro_quant["Z_axis"],
                 "a_minor": macro_quant["a_minor"],
+                "J_R_center": self.J_Rc,
+                "J_Z_center": self.J_Zc,
                 "delta_psi": delta_psi_,
                 "residual": res,
                 **{f'opt_alpha{i+1}': params[f'alpha{i+1}'] for i in range(self.plasma.num_pressure_basis)},
@@ -665,6 +678,7 @@ class EFIT:
         disp_quantity = (
             'R_axis', 'Z_axis', 'a_minor',
             'R_err', 'Z_err',
+            'J_Rc', 'J_Zc',
             'beta',
         )
 
@@ -703,7 +717,11 @@ class EFIT:
 
             # Record results
 
-            plasma_disp[i] = [self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, self.beta]
+            plasma_disp[i] = [
+                self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, 
+                self.J_Rc, self.J_Zc,
+                self.beta
+            ]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
 
