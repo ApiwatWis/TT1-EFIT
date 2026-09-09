@@ -177,26 +177,28 @@ class EFIT:
         # flux edge
         self.psi_edge: float = None
 
+        # diagnostic names
+        self.diagnostic_names = (
+            [self.tt1.magnetics.flux_loop[i].identifier.upper() for i in range(5)]
+            + [self.tt1.magnetics.b_field_pol_probe[i].identifier.upper() for i in range(12)]
+            + [self.tt1.magnetics.b_field_tor_probe[i].identifier.upper() for i in range(12)]
+            + ["Ip"]
+        )
+
     def set_sigma(self,sigma, print_weights=False):
         (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
 
         self.noise_flux = lambda exp_flux: sigma_flux
         self.noise_tangent = lambda exp_bprobe: sigma_tangent
-        self.noise_normal = lambda exp_bprobe: sigma_normal * np.inf
-        self.noise_Ip = lambda exp_Ip: sigma_Ip * np.inf
+        self.noise_normal = lambda exp_bprobe: sigma_normal
+        self.noise_Ip = lambda exp_Ip: sigma_Ip
 
         self.weights = 1/np.concatenate(
             (self.noise_flux(0), self.noise_tangent(0), self.noise_normal(0), [self.noise_Ip(0)])
         )
 
         if print_weights:
-            diagnostic_names = (
-                [self.tt1.magnetics.flux_loop[i].identifier.upper() for i in range(5)]
-                + [self.tt1.magnetics.b_field_pol_probe[i].identifier.upper() for i in range(12)]
-                + [self.tt1.magnetics.b_field_pol_probe[i].identifier.upper() for i in range(12)]
-                + ["Ip"]
-            )
-            for diagnostic, weight in zip(diagnostic_names, self.weights):
+            for diagnostic, weight in zip(self.diagnostic_names, self.weights):
                 print(f"{diagnostic}: weight = {weight:.6e}")
 
     # BUG: this checking function is incomplete for other variables beside snapshot
