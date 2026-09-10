@@ -62,6 +62,7 @@ class BProbe:
 class MagneticsIDS:
     """IMAS-compliant data structure for magnetics data."""
     flux_loop: list[FluxLoop] = field(default_factory=list)
+    voltage_loop: list[FluxLoop] = field(default_factory=list)
     b_field_pol_probe: list[BProbe] = field(default_factory=list)
     b_field_tor_probe: list[BProbe] = field(default_factory=list)
     ip: list[SensorData] = field(default_factory=list)
@@ -178,6 +179,19 @@ class TT1Machine:
                     )
                 )
                 self.magnetics.flux_loop.append(flux_loop)
+
+            # voltage loop (same diagnostic as flux different signal)
+            for i, vp_data in enumerate(magnetics_ids.flux_loop):
+                positions = [SensorGeometry(r=float(pos.r), z=float(pos.z), angle_tor=float(pos.phi)) for pos in vp_data.position]
+                voltage_loop = FluxLoop(
+                    identifier=getattr(vp_data, 'name', f"F{i}"),
+                    position=positions,
+                    measure=SensorData(
+                        time=vp_data.voltage.time, 
+                        data=vp_data.voltage.data 
+                    )
+                )
+                self.magnetics.voltage_loop.append(voltage_loop)
 
             for i, bp_data in enumerate(magnetics_ids.b_field_pol_probe):
 
@@ -1020,6 +1034,17 @@ if __name__ == '__main__':
         axs[-1].set_xlabel('time [s]')
         fig.suptitle(f'Shot: {tt1.shot}')
         plt.show()
+
+        fig, axs = plt.subplots(nrows=5,ncols=1,figsize=(8,6), sharex=True)
+
+        for i in range(len(axs)): 
+            axs[i].plot(tt1.magnetics.voltage_loop[i].measure.time, tt1.magnetics.voltage_loop[i].measure.data)
+            axs[i].set_title(tt1.magnetics.voltage_loop[i].identifier.upper())
+            axs[i].set_ylabel(r'$VP [V]$')
+        axs[-1].set_xlabel('time [s]')
+        fig.suptitle(f'Shot: {tt1.shot}')
+        plt.show()
+
 
         snapshot = tt1.get_snapshot(0.360)
         print(snapshot['HCN'])
