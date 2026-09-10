@@ -1,5 +1,7 @@
 import warnings
 
+import numpy as np
+
 from core.EFIT import EFIT
 from core.weight import calc_sigma_preshot
 
@@ -12,7 +14,11 @@ for shot_num, run_num in zip(shot_lst, run_lst):
 
     solver = EFIT(shot_num, run_num)
 
-    solver.set_sigma(calc_sigma_preshot(solver)[0], print_weights=True)
+    sigma = calc_sigma_preshot(solver)[0]
+    sigma = [i for i in sigma]
+    sigma[-2] *= 1000.0
+    sigma[-1] *= np.inf
+    solver.set_sigma(sigma, print_weights=True)
 
     solver.series_reconstruction(
         time_step=2e-3, save_GEQDSK=False, save_hdf5=True
