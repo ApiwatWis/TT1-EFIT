@@ -229,8 +229,8 @@ class TT1Machine:
                     position1=position1,
                     position2=position2,
                     measure=SensorData(
-                        time=hcn_data.n_e_line.time,
-                        data=hcn_data.n_e_line.data,
+                        time=hcn_data.n_e_line_average.time,
+                        data=hcn_data.n_e_line_average.data,
                     ) 
                 )
                 self.interferometer.hcns.append(hcn)
@@ -281,7 +281,8 @@ class TT1Machine:
             'b_tangential': [],
             'b_normal': [],
             'Ip': [],  # plasma current            
-            'It': None   # toroidal field coils current
+            'It': None,   # toroidal field coils current,
+            'HCN': [],
         }
 
         # Check if time_point is valid
@@ -328,6 +329,11 @@ class TT1Machine:
             f = interp1d(self.tf.time, self.tf.data, bounds_error=False, fill_value="extrapolate")
             snapshot['It'] = float(f(time_point))
 
+        # Interpolate HCN channels data
+        for channel in self.interferometer.hcns:
+            if channel.measure.time.size > 0:
+                f = interp1d(channel.measure.time, channel.measure.data, bounds_error=False, fill_value='extrapolate')
+                snapshot['HCN'].append(float(f(time_point)))
 
         return snapshot
 
@@ -1015,4 +1021,5 @@ if __name__ == '__main__':
         fig.suptitle(f'Shot: {tt1.shot}')
         plt.show()
 
-        
+        snapshot = tt1.get_snapshot(0.360)
+        print(snapshot['HCN'])
