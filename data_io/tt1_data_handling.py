@@ -292,6 +292,7 @@ class TT1Machine:
             'FlipIVF': FlipIVF,
             'pf_currents': [],
             'flux_loops': [],
+            'voltage_loops': [],
             'b_tangential': [],
             'b_normal': [],
             'Ip': [],  # plasma current            
@@ -319,6 +320,12 @@ class TT1Machine:
             if fl.measure.time.size > 0:
                 f = interp1d(fl.measure.time, fl.measure.data, bounds_error=False, fill_value="extrapolate")
                 snapshot['flux_loops'].append(float(f(time_point)))
+
+        # Interpolate voltage loop data
+        for vp in self.magnetics.voltage_loop:
+            if vp.measure.time.size > 0:
+                f = interp1d(vp.measure.time, vp.measure.data, bounds_error=False, fill_value='extrapolate')
+                snapshot['voltage_loops'].append(float(f(time_point)))
 
         # Interpolate Poloidal B-probe data
         for bp in self.magnetics.b_field_pol_probe:
@@ -1048,3 +1055,4 @@ if __name__ == '__main__':
 
         snapshot = tt1.get_snapshot(0.360)
         print(snapshot['HCN'])
+        print(snapshot['voltage_loops'])
