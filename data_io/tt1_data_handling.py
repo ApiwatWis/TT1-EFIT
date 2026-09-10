@@ -124,6 +124,7 @@ class TT1Machine:
         self.tf = SensorData()
         self.magnetics = MagneticsIDS()
         self.interferometer = Interferometer()
+        self.eletron_temperature = SensorData()
         self.wall = WallIDS()
         self.user = 'apiwat'
         self.machine = 'tt1'
@@ -298,6 +299,7 @@ class TT1Machine:
             'Ip': [],  # plasma current            
             'It': None,   # toroidal field coils current,
             'HCN': [],
+            'Te': None,
         }
 
         # Check if time_point is valid
@@ -356,8 +358,14 @@ class TT1Machine:
                 f = interp1d(channel.measure.time, channel.measure.data, bounds_error=False, fill_value='extrapolate')
                 snapshot['HCN'].append(float(f(time_point)))
 
+        snapshot['Te'] = self._cal_Te(snapshot)
+
         return snapshot
 
+    def _cal_Te(self, snapshot, R = 0.65, a = 0.2, ln_lambda = 17):
+        constant = 1e-4 * R * ln_lambda / a
+        return (constant * snapshot['Ip'][0] / snapshot['voltage_loops'][0])**(2/3)
+    
     def get_inner_limiter_surface(self, R_center: float = 0.65, Z_center: float = 0.0):
         """
         Automatically extracts the continuous plasma-facing inner boundary 
@@ -1030,29 +1038,5 @@ if __name__ == '__main__':
         tt1 = TT1Machine(shot=shot_num, run=1003)
         tt1.load_discharge()
 
-        fig, axs = plt.subplots(nrows=3,ncols=1,figsize=(8,6), sharex=True)
-        axs[0].plot(tt1.interferometer.hcns[0].measure.time, tt1.interferometer.hcns[0].measure.data)
-        axs[1].plot(tt1.interferometer.hcns[1].measure.time, tt1.interferometer.hcns[1].measure.data)
-        axs[2].plot(tt1.interferometer.hcns[2].measure.time, tt1.interferometer.hcns[2].measure.data)
-
-        for i in range(len(axs)): 
-            axs[i].set_title(tt1.interferometer.hcns[i].identifier.upper())
-            axs[i].set_ylabel(r'$n [m^{-3}]$')
-        axs[-1].set_xlabel('time [s]')
-        fig.suptitle(f'Shot: {tt1.shot}')
-        plt.show()
-
-        fig, axs = plt.subplots(nrows=5,ncols=1,figsize=(8,6), sharex=True)
-
-        for i in range(len(axs)): 
-            axs[i].plot(tt1.magnetics.voltage_loop[i].measure.time, tt1.magnetics.voltage_loop[i].measure.data)
-            axs[i].set_title(tt1.magnetics.voltage_loop[i].identifier.upper())
-            axs[i].set_ylabel(r'$VP [V]$')
-        axs[-1].set_xlabel('time [s]')
-        fig.suptitle(f'Shot: {tt1.shot}')
-        plt.show()
-
-
         snapshot = tt1.get_snapshot(0.360)
-        print(snapshot['HCN'])
-        print(snapshot['voltage_loops'])
+        print(snapshot['Te'])
