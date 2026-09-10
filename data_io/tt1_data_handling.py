@@ -40,6 +40,18 @@ class FluxLoop:
     measure: SensorData
 
 @dataclass
+class HCN:
+    """IMAS-compliant data structure for a single flux loop."""
+    identifier: str
+    position1: list[SensorGeometry]
+    position2: list[SensorGeometry]
+    measure: SensorData
+
+@dataclass
+class Interferometer:
+    hcns: list[HCN] = field(default_factory=list)
+
+@dataclass
 class BProbe:
     """IMAS-compliant data structure for a single magnetic probe."""
     identifier: str
@@ -110,6 +122,7 @@ class TT1Machine:
         self.pf_active = PFActiveIDS()
         self.tf = SensorData()
         self.magnetics = MagneticsIDS()
+        self.interferometer = Interferometer()
         self.wall = WallIDS()
         self.user = 'apiwat'
         self.machine = 'tt1'
@@ -197,6 +210,30 @@ class TT1Machine:
                         self.magnetics.ip.append(SensorData(time=np.array(ip_node.time), data=np.array(ip_node.data)))
                 except (IndexError, AttributeError):
                     pass
+
+            # Fetch HCN data (unit in 1/m3)
+            hcn_ids = db_entry.get('interferometer')
+            for i, hcn_data in enumerate(hcn_ids.channel):
+                position1 = [SensorGeometry(
+                    r=float(hcn_data.line_of_sight.first_point.r),
+                    z=float(hcn_data.line_of_sight.first_point.z),
+                    angle_tor=float(hcn_data.line_of_sight.first_point.phi))
+                    ]
+                position2 = [SensorGeometry(
+                    r=float(hcn_data.line_of_sight.second_point.r),
+                    z=float(hcn_data.line_of_sight.second_point.z),
+                    angle_tor=float(hcn_data.line_of_sight.second_point.phi))
+                ]
+                hcn = HCN(
+                    identifier=getattr(hcn_data, 'name'),
+                    position1=position1,
+                    position2=position2,
+                    measure=SensorData(
+                        time=hcn_data.n_e_line.time,
+                        data=hcn_data.n_e_line.data,
+                    ) 
+                )
+                self.interferometer.hcns.append(hcn)
 
             # Fetch wall data
             wall_ids = db_entry.get('wall')
@@ -961,35 +998,21 @@ class TT1Machine:
 
 
 if __name__ == '__main__':
-    # Example usage:
-    # for shot_num in os.listdir('exp_data'):
+    from matplotlib import pyplot as plt
     for shot_num in [1641]:
-        # if ".txt" in shot_num: continue
-
         tt1 = TT1Machine(shot=shot_num, run=1003)
         tt1.load_discharge()
 
-        # tt1.print_coordinates()
+        fig, axs = plt.subplots(nrows=3,ncols=1,figsize=(8,6), sharex=True)
+        axs[0].plot(tt1.interferometer.hcns[0].measure.time, tt1.interferometer.hcns[0].measure.data)
+        axs[1].plot(tt1.interferometer.hcns[1].measure.time, tt1.interferometer.hcns[1].measure.data)
+        axs[2].plot(tt1.interferometer.hcns[2].measure.time, tt1.interferometer.hcns[2].measure.data)
 
-        tt1.print_coordinates()
-        tt1.plot_signals()
-        # time_to_interpolate = 0.35  # Replace with a time of interest
-        # interpolated_data = tt1.get_snapshot(time_to_interpolate)
+        for i in range(len(axs)): 
+            axs[i].set_title(tt1.interferometer.hcns[i].identifier.upper())
+            axs[i].set_ylabel(r'$n [m^{-3}]$')
+        axs[-1].set_xlabel('time [s]')
+        fig.suptitle(f'Shot: {tt1.shot}')
+        plt.show()
+
         
-        # print(f"Interpolated data at t={time_to_interpolate}s:")
-        # print("PF Currents:", interpolated_data['pf_currents'])
-        # print("Flux Loops:", interpolated_data['flux_loops'])
-        # # print("B-Probes:", interpolated_data['b_probes'])
-
-        # print(tt1.tf.time.value)
-        # print(tt1.tf.data.value)
-
-        # tt1.print_coordinates()
-
-        # snapshot = tt1.get_snapshot(time_point=243.6/1000.0)
-        # print(snapshot['It'])
-
-        # save_path = os.path.join(".","mulfunctionAnalysis0", str(shot_num))
-        # fig = tt1.plot_active_coils(show_plot=False)
-        # fig.savefig(os.path.join(save_path, "activeCoils"))
-        # plt.close()                
