@@ -278,7 +278,34 @@ class TT1Machine:
         except Exception as e:
             print(f"An error occurred while loading discharge data: {e}")
 
-    def get_snapshot(self, time_point: float, FlipIVF=False) -> dict:
+    def _build_interp_cache(self):
+        """Build interpolation functions once."""
+        if hasattr(self, "_interp_cache"):
+            return
+
+        def build(signals):
+            return [interp1d(s.time, s.data,
+                            bounds_error=False,
+                            fill_value="extrapolate")
+                    for s in signals if s.time.size]
+
+        self._interp_cache = {
+            "pf": build([c.current for c in self.pf_active.coil]),
+            "flux": build([f.measure for f in self.magnetics.flux_loop]),
+            "volt": build([v.measure for v in self.magnetics.voltage_loop]),
+            "btan": build([b.measure for b in self.magnetics.b_field_pol_probe]),
+            "bnorm": build([b.measure for b in self.magnetics.b_field_tor_probe]),
+            "ip": build(self.magnetics.ip),
+            "hcn": build([h.measure for h in self.interferometer.hcns]),
+            "it": interp1d(self.tf.time, self.tf.data,
+                        bounds_error=False,
+                        fill_value="extrapolate"),
+        }
+
+    def _interp_group(self, key, t):
+        return np.stack([f(t) for f in self._interp_cache[key]], axis=-1)
+        
+    def get_snapshot(self, time_point, FlipIVF=False):
         """
         Interpolates the data at a specific time point.
         
@@ -287,78 +314,29 @@ class TT1Machine:
         :return: A dictionary with interpolated values for PF currents, flux loops, B-probes, and plasma current.
         """
 
+        self._build_interp_cache()
+
+        pf = self._interp_group("pf", time_point)
+        if FlipIVF:
+            for i, coil in enumerate(self.pf_active.coil):
+                if "vf" in coil.name.lower():
+                    pf[i] *= -1
+
         snapshot = {
-            'time': time_point,
-            'time_ms': time_point * 1000.0,  # Convert to milliseconds
-            'FlipIVF': FlipIVF,
-            'pf_currents': [],
-            'flux_loops': [],
-            'voltage_loops': [],
-            'b_tangential': [],
-            'b_normal': [],
-            'Ip': [],  # plasma current            
-            'It': None,   # toroidal field coils current,
-            'HCN': [],
-            'Te': None,
+            "time": time_point,
+            "time_ms": time_point * 1000,
+            "FlipIVF": FlipIVF,
+            "pf_currents": pf,
+            "flux_loops": self._interp_group("flux", time_point),
+            "voltage_loops": self._interp_group("volt", time_point),
+            "b_tangential": self._interp_group("btan", time_point),
+            "b_normal": self._interp_group("bnorm", time_point),
+            "Ip": self._interp_group("ip", time_point),
+            "It": None if self._interp_cache["it"] is None else float(self._interp_cache["it"](time_point)),
+            "HCN": self._interp_group("hcn", time_point),
         }
 
-        # Check if time_point is valid
-        if time_point > 0.5:
-            print(f"time_point = {time_point} must be in unit of seconds.")
-            return snapshot
-
-        # Interpolate PF coil currents
-        for coil in self.pf_active.coil:
-            if coil.current.time.size > 0:
-                f = interp1d(coil.current.time, coil.current.data, bounds_error=False, fill_value="extrapolate")
-                if FlipIVF and 'vf' in coil.name.lower():   # Flip the sign of I_VF
-                    snapshot['pf_currents'].append(-float(f(time_point)))
-                else:
-                    snapshot['pf_currents'].append(float(f(time_point)))
-
-
-        # Interpolate flux loop data
-        for fl in self.magnetics.flux_loop:
-            if fl.measure.time.size > 0:
-                f = interp1d(fl.measure.time, fl.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['flux_loops'].append(float(f(time_point)))
-
-        # Interpolate voltage loop data
-        for vp in self.magnetics.voltage_loop:
-            if vp.measure.time.size > 0:
-                f = interp1d(vp.measure.time, vp.measure.data, bounds_error=False, fill_value='extrapolate')
-                snapshot['voltage_loops'].append(float(f(time_point)))
-
-        # Interpolate Poloidal B-probe data
-        for bp in self.magnetics.b_field_pol_probe:
-            if bp.measure.time.size > 0:
-                f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['b_tangential'].append(float(f(time_point)))
-
-        # Interpolate Phi B-probe data
-        for bp in self.magnetics.b_field_tor_probe:
-            if bp.measure.time.size > 0:
-                f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['b_normal'].append(float(f(time_point)))
-
-        # Interpolate Plasma Current (Ip)
-        for ip_data in self.magnetics.ip:
-            if ip_data.time.size > 0:
-                f = interp1d(ip_data.time, ip_data.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['Ip'].append(float(f(time_point)))
-        
-        # Interpolate Tf current (It)
-        if self.tf.data.size > 0:
-            f = interp1d(self.tf.time, self.tf.data, bounds_error=False, fill_value="extrapolate")
-            snapshot['It'] = float(f(time_point))
-
-        # Interpolate HCN channels data
-        for channel in self.interferometer.hcns:
-            if channel.measure.time.size > 0:
-                f = interp1d(channel.measure.time, channel.measure.data, bounds_error=False, fill_value='extrapolate')
-                snapshot['HCN'].append(float(f(time_point)))
-
-        snapshot['Te'] = self._cal_Te(snapshot)
+        snapshot["Te"] = self._cal_Te(snapshot)
 
         return snapshot
 
