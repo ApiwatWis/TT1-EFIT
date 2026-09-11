@@ -735,12 +735,12 @@ class EFIT:
             'beta',
         )
 
-        signal_names = (
+        signal_names = [
             *(f"flux_loops{i+1}" for i in range(5)),
             *(f"GBP{i+1}T" for i in range(12)),
             *(f"GBP{i+1}N" for i in range(12)),
             "Ip",
-        )
+        ]
 
         plasma_disp = np.empty((len(time_series), len(disp_quantity)))
         opt_signal = np.empty((len(time_series), len(signal_names)))
@@ -787,8 +787,14 @@ class EFIT:
             return d
 
         self.plasma_disp = cvt_dict_helper(disp_quantity, plasma_disp)
-        self.opt_signal = cvt_dict_helper(signal_names, opt_signal)
-        self.plasma_signal = cvt_dict_helper(signal_names, plasma_signal)
+        self.opt_signal = cvt_dict_helper(
+            [key +'_opt' for key in signal_names], 
+            opt_signal
+            )
+        self.plasma_signal = cvt_dict_helper(
+            [key + '_plasma' for key in signal_names], 
+            plasma_signal
+            )
 
         if save_hdf5:
             self.export_hdf5(filename=os.path.join('hdf5',f'{self.tt1.shot}.h5'))
