@@ -305,11 +305,11 @@ class TT1Machine:
     def _interp_group(self, key, t):
         return np.stack([f(t) for f in self._interp_cache[key]], axis=-1)
         
-    def get_snapshot(self, time_point, FlipIVF=False):
+    def get_snapshot(self, time_point: float | np.array[float], FlipIVF=False):
         """
         Interpolates the data at a specific time point.
         
-        :param time_point: The time in seconds to interpolate the data at. [s]
+        :param time_point: The time in seconds to interpolate the data at. [s] (can be time step or time series)
         :param FlipIVF: Whether to flip the IVF data.
         :return: A dictionary with interpolated values for PF currents, flux loops, B-probes, and plasma current.
         """
@@ -332,7 +332,7 @@ class TT1Machine:
             "b_tangential": self._interp_group("btan", time_point),
             "b_normal": self._interp_group("bnorm", time_point),
             "Ip": self._interp_group("ip", time_point),
-            "It": None if self._interp_cache["it"] is None else float(self._interp_cache["it"](time_point)),
+            "It": self._interp_cache["it"](time_point),
             "HCN": self._interp_group("hcn", time_point),
         }
 
@@ -341,8 +341,9 @@ class TT1Machine:
         return snapshot
 
     def _cal_Te(self, snapshot, R = 0.65, a = 0.2, ln_lambda = 17):
+        # Te may be Nan due to negative VP in case of discontinuity
         constant = 1e-4 * R * ln_lambda / a
-        return (constant * snapshot['Ip'][0] / snapshot['voltage_loops'][0])**(2/3)
+        return (constant * snapshot['Ip'][...,0] / snapshot['voltage_loops'][...,0])**(2/3)
     
     def get_inner_limiter_surface(self, R_center: float = 0.65, Z_center: float = 0.0):
         """
