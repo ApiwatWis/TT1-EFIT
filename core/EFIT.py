@@ -719,6 +719,7 @@ class EFIT:
                 **self.plasma_disp,
                 **self.opt_signal,
                 **self.plasma_signal,
+                **self.pressure_stat
             }
 
             for name, values in data.items():
@@ -737,13 +738,13 @@ class EFIT:
         time_series = np.arange(self.t1,self.t2,time_step)
 
         # plasma displacement result
-        disp_quantity = (
+        disp_quantity = [
             'R_axis', 'Z_axis', 'a_minor',
             'R_err', 'Z_err',
             'J_Rc', 'J_Zc',
             'J_Rc_err', 'J_Zc_err',
             'beta',
-        )
+        ]
 
         signal_names = [
             *(f"flux_loops{i+1}" for i in range(5)),
@@ -752,9 +753,16 @@ class EFIT:
             "Ip",
         ]
 
+        pressure_stat_name = [
+            name
+            for i in range(3)
+            for name in (f"channel{i+1}_mean", f"channel{i+1}_std")
+        ]
+
         plasma_disp = np.empty((len(time_series), len(disp_quantity)))
         opt_signal = np.empty((len(time_series), len(signal_names)))
         plasma_signal = np.empty_like(opt_signal)
+        pressure_stat = np.empty((len(time_series), len(pressure_stat_name)))
 
         # reconstruction time loop
         prev_R, prev_Z = 0.65, 0.0
@@ -788,6 +796,16 @@ class EFIT:
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
 
+            temp = []
+            for ch in range(len(self.pressure_los)):
+                nonzero = self.pressure_los[ch][self.pressure_los[ch] != 0]
+                temp.extend([
+                    np.mean(nonzero),
+                    np.std(nonzero),
+                ])
+
+            pressure_stat[i] = temp
+            
             self.J_phi_scaled_init = self.J_phi_scaled
 
         # convert signal to dict
@@ -805,6 +823,7 @@ class EFIT:
             [key + '_plasma' for key in signal_names], 
             plasma_signal
             )
+        self.pressure_stat = cvt_dict_helper(pressure_stat_name, pressure_stat)
 
         if save_hdf5:
             self.export_hdf5(filename=os.path.join('hdf5',f'{self.tt1.shot}.h5'))
@@ -918,6 +937,14 @@ class EFIT:
             self.linAlGError = True
 
         self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
+
+        # --- record data at hcn channels ---
+
+        hcn_r = [h.position1[0].r for h in self.tt1.interferometer.hcns]
+        i_hcn = [np.abs(self.grid.r_1d - r).argmin() for r in hcn_r] # index of nearest R grid
+
+        self.pressure_los = [self.plasma_pressure[i,:] for i in i_hcn]
+
         return
             
     def step_reconstruction(

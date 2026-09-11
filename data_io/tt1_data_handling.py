@@ -342,7 +342,7 @@ class TT1Machine:
 
     def _cal_Te(self, snapshot, R = 0.65, a = 0.2, ln_lambda = 17):
         # Te may be Nan due to negative VP in case of discontinuity
-        constant = 1e-4 * R * ln_lambda / a
+        constant = 1e-4 * R * ln_lambda / a**2
         return (constant * snapshot['Ip'][...,0] / snapshot['voltage_loops'][...,0])**(2/3)
     
     def get_inner_limiter_surface(self, R_center: float = 0.65, Z_center: float = 0.0):
