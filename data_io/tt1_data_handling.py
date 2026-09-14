@@ -336,12 +336,12 @@ class TT1Machine:
             "HCN": self._interp_group("hcn", time_point),
         }
 
-        snapshot["Te"] = self._cal_Te(snapshot)
+        snapshot["Te_spitzer"] = self._cal_Te(snapshot)
 
         return snapshot
 
     def _cal_Te(self, snapshot, R = 0.65, a = 0.2, ln_lambda = 17):
-        # Te may be Nan due to negative VP in case of discontinuity
+        # Te_spitzer may be Nan due to negative VP in case of discontinuity
         constant = 1e-4 * R * ln_lambda / a**2
         return (constant * snapshot['Ip'][...,0] / snapshot['voltage_loops'][...,0])**(2/3)
     
@@ -1018,4 +1018,4 @@ if __name__ == '__main__':
         tt1.load_discharge()
 
         snapshot = tt1.get_snapshot(0.360)
-        print(snapshot['Te'])
+        print(snapshot['Te_spitzer'])

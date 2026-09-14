@@ -946,7 +946,16 @@ class EFIT:
         self.pressure_los = [self.plasma_pressure[i,:] for i in i_hcn]
 
         return
-            
+
+    def cal_T_profile(self):
+        # distance to plasma's center
+        r_c2 = (self.grid.R - self.J_Rc)**2 + (self.grid.Z - self.J_Zc)**2
+        electron_spitzer = self.snapshot['Te_spitzer']
+
+        plasma_mask = np.sqrt(r_c2) <= self.a_minor
+        self.T_profile = 9/4 * electron_spitzer * (1-r_c2/self.a_minor**2) * plasma_mask
+        return self.T_profile
+                
     def step_reconstruction(
         self,
         time,
