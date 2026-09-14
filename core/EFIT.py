@@ -185,6 +185,11 @@ class EFIT:
             + ["Ip"]
         )
 
+        # index of nearest R grid for HCN line of sight
+        hcn_r = [h.position1[0].r for h in self.tt1.interferometer.hcns]
+        self.i_hcn = [np.abs(self.grid.r_1d - r).argmin() for r in hcn_r]
+
+
     def set_sigma(self,sigma, print_weights=False):
         (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
 
@@ -939,22 +944,34 @@ class EFIT:
         self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
 
         # --- record data at hcn channels ---
-
-        hcn_r = [h.position1[0].r for h in self.tt1.interferometer.hcns]
-        i_hcn = [np.abs(self.grid.r_1d - r).argmin() for r in hcn_r] # index of nearest R grid
-
-        self.pressure_los = [self.plasma_pressure[i,:] for i in i_hcn]
+        self.pressure_los = [self.plasma_pressure[i,:] for i in self.i_hcn]
 
         return
 
-    def cal_T_profile(self):
-        # distance to plasma's center
-        r_c2 = (self.grid.R - self.J_Rc)**2 + (self.grid.Z - self.J_Zc)**2
-        electron_spitzer = self.snapshot['Te_spitzer']
+    def cal_T_profile(
+        self,
+        J_Rc=None,
+        J_Zc=None,
+        a_minor=None,
+        Te_spitzer=None,
+    ):
+        # Fall back to instance attributes if not provided
+        J_Rc = self.J_Rc if J_Rc is None else J_Rc
+        J_Zc = self.J_Zc if J_Zc is None else J_Zc
+        a_minor = self.a_minor if a_minor is None else a_minor
+        Te_spitzer = self.snapshot["Te_spitzer"] if Te_spitzer is None else Te_spitzer
 
-        plasma_mask = np.sqrt(r_c2) <= self.a_minor
-        self.T_profile = 9/4 * electron_spitzer * (1-r_c2/self.a_minor**2) * plasma_mask
-        return self.T_profile
+        # Distance to plasma center
+        r_c2 = (self.grid.R - J_Rc) ** 2 + (self.grid.Z - J_Zc) ** 2
+
+        plasma_mask = np.sqrt(r_c2) <= a_minor
+        T_profile = (9 / 4) * Te_spitzer * (1 - r_c2 / a_minor**2) * plasma_mask
+
+        # Cache only when using the object's default parameters
+        if None not in (J_Rc, J_Zc, a_minor, Te_spitzer):
+            self.T_profile = T_profile
+
+        return T_profile
                 
     def step_reconstruction(
         self,
