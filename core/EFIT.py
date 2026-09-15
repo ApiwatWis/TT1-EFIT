@@ -956,8 +956,8 @@ class EFIT:
         Te_spitzer=None,
     ):
         # Fall back to instance attributes if not provided
-        J_Rc = self.J_Rc if J_Rc is None else J_Rc
-        J_Zc = self.J_Zc if J_Zc is None else J_Zc
+        J_Rc = self.R_axis if J_Rc is None else J_Rc
+        J_Zc = self.Z_axis if J_Zc is None else J_Zc
         a_minor = self.a_minor if a_minor is None else a_minor
         Te_spitzer = self.snapshot["Te_spitzer"] if Te_spitzer is None else Te_spitzer
 
