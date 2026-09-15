@@ -965,7 +965,7 @@ class EFIT:
         r_c2 = (self.grid.R - J_Rc) ** 2 + (self.grid.Z - J_Zc) ** 2
 
         plasma_mask = np.sqrt(r_c2) <= a_minor
-        T_profile = (9 / 4) * Te_spitzer * (1 - r_c2 / a_minor**2) * plasma_mask
+        T_profile = 3 * Te_spitzer * (1 - r_c2 / a_minor**2) * plasma_mask
 
         # Cache only when using the object's default parameters
         if None not in (J_Rc, J_Zc, a_minor, Te_spitzer):
