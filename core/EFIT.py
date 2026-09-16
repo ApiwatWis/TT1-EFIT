@@ -938,30 +938,28 @@ class EFIT:
 
         return
 
-    def cal_T_profile(
-        self,
-        J_Rc=None,
-        J_Zc=None,
-        a_minor=None,
-        Te_spitzer=None,
-    ):
+    def cal_line_integrated(self, profile: np.ndarray):
+        'calculate lin integrated quantities from profile using line of sight of HCNS'
+
+        line_values = profile[self.i_hcn, :]
+        line_integrated = self.grid.dz * np.sum(line_values, axis=1)
+
+        return line_integrated
+    
+    def cal_T_profile(self):
         # Fall back to instance attributes if not provided
-        J_Rc = self.R_axis if J_Rc is None else J_Rc
-        J_Zc = self.Z_axis if J_Zc is None else J_Zc
-        a_minor = self.a_minor if a_minor is None else a_minor
-        Te_spitzer = self.snapshot["Te_spitzer"] if Te_spitzer is None else Te_spitzer
+        Te_spitzer = self.snapshot["Te_spitzer"]
 
         # Distance to plasma center
-        r_c2 = (self.grid.R - J_Rc) ** 2 + (self.grid.Z - J_Zc) ** 2
+        r_c2 = (self.grid.R - self.R_axis) ** 2 + (self.grid.Z - self.Z_axis) ** 2
 
-        plasma_mask = np.sqrt(r_c2) <= a_minor
-        T_profile = 3 * Te_spitzer * (1 - r_c2 / a_minor**2) * plasma_mask
+        plasma_mask = np.sqrt(r_c2) <= self.a_minor
+        self.T_profile = 3 * Te_spitzer * (1 - r_c2 / self.a_minor**2) * plasma_mask
 
-        # Cache only when using the object's default parameters
-        if None not in (J_Rc, J_Zc, a_minor, Te_spitzer):
-            self.T_profile = T_profile
+        return self.T_profile
 
-        return T_profile
+    def cal_density_profile(self):
+        return np.nan_to_num(self.plasma_pressure / self.T_profile, nan=0.0,neginf=0.0,posinf=0.0) / 1.60218e-19 # eV J  conversion
                 
     def step_reconstruction(
         self,
