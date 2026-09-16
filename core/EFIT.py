@@ -714,6 +714,7 @@ class EFIT:
                 **self.plasma_disp,
                 **self.opt_signal,
                 **self.plasma_signal,
+                **self.n_line_signal,
             }
 
             for name, values in data.items():
@@ -750,10 +751,11 @@ class EFIT:
         plasma_disp = np.empty((len(time_series), len(disp_quantity)))
         opt_signal = np.empty((len(time_series), len(signal_names)))
         plasma_signal = np.empty_like(opt_signal)
+        n_line_signal = np.empty((len(time_series), len(self.i_hcn)))
 
         # reconstruction time loop
         prev_R, prev_Z = 0.65, 0.0
-        for i, t in enumerate(tqdm(time_series)):
+        for i, t in enumerate(tqdm(time_series, desc=f'shot: {self.tt1.shot}')):
             self.update_params(new_time=t)
 
             if not self.axis_in_vessel(prev_R, prev_Z):
@@ -782,6 +784,7 @@ class EFIT:
             ]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
+            n_line_signal[i] = self.n_line
             
             self.J_phi_scaled_init = self.J_phi_scaled
 
@@ -800,6 +803,7 @@ class EFIT:
             [key + '_plasma' for key in signal_names], 
             plasma_signal
             )
+        self.n_line_signal = cvt_dict_helper([f'n{i+1}_line' for i in range(n_line_signal.shape[1])], n_line_signal)
 
         if save_hdf5:
             self.export_hdf5(filename=os.path.join('hdf5',f'{self.tt1.shot}.h5'))
@@ -915,7 +919,8 @@ class EFIT:
         self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
 
         # --- record data at hcn channels ---
-        
+        self.density_profile = self.cal_density_profile()
+        self.n_line = self.cal_line_integrated(self.density_profile)
 
         return
 
@@ -940,6 +945,7 @@ class EFIT:
         return self.T_profile
 
     def cal_density_profile(self):
+        self.cal_T_profile()
         return np.nan_to_num(self.plasma_pressure / self.T_profile, nan=0.0,neginf=0.0,posinf=0.0) / 1.60218e-19 # eV J  conversion
                 
     def step_reconstruction(
@@ -1156,7 +1162,7 @@ class EFIT:
 
         ax.set_xlim(self.grid.R[0, 0], self.grid.R[-1, 0])
         ax.set_ylim(self.grid.Z[0, 0], self.grid.Z[0, -1])
-        return contourf
+        return ax
 
 
 if __name__ == "__main__":
