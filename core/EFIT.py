@@ -316,12 +316,6 @@ class EFIT:
         num_pf_coils = len(self.tt1.pf_active.coil)
         currents_array = np.array(self.snapshot['pf_currents'][:num_pf_coils])
 
-        # zero out any coil whose name contains 'hdf' so it doesn't contribute
-        hdf_mask = np.array([
-            'hdf' in coil.name.lower() for coil in self.tt1.pf_active.coil[:num_pf_coils]
-        ])
-        currents_array = np.where(hdf_mask, 0.0, currents_array)
-
         self.psi_coils = np.tensordot(currents_array, self.G_coils_matrix, axes=([0], [0]))
         
         return self.psi_coils
@@ -352,8 +346,6 @@ class EFIT:
         self.vac_loops = np.zeros(len(np.array(self.tt1.magnetics.flux_loop)[self.flux_loop_indices]))
         for k, (R_d, z_d) in enumerate(self.flux_pos):
             for pf_i, coil in enumerate(self.tt1.pf_active.coil):
-                if 'hdf' in coil.name.lower():
-                    continue
                 I_s = self.snapshot['pf_currents'][pf_i]
                 turns = coil.turns
                 for elem in coil.element:
@@ -415,8 +407,6 @@ class EFIT:
         vac_signal = np.zeros(len(self.bprobe_pos))
         for k, (R_d, z_d, theta) in enumerate(self.bprobe_pos):
             for pf_i, coil in enumerate(self.tt1.pf_active.coil):
-                if 'hdf' in coil.name.lower():
-                    continue
                 I_s = self.snapshot['pf_currents'][pf_i]
                 turns = coil.turns
                 for elem in coil.element:

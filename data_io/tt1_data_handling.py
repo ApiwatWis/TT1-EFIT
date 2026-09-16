@@ -158,6 +158,7 @@ class TT1Machine:
                     ),
                     turns=coil_data.element[0].turns_with_sign
                 )
+                
                 self.pf_active.coil.append(pf_coil)
 
             # Fetch Toroidal Field (TF) coils data
