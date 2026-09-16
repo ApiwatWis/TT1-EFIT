@@ -1113,13 +1113,14 @@ class EFIT:
         return
 
     ### Plotting functions ###
-    def draw_contourf(self, ax, values, contour_label): 
-        R, Z, field = values
+    def draw_contourf(self, value, contour_label='', ax=None): 
+
+        if ax == None: _, ax = plt.subplots(1,1,figsize=(8,6))
     
         contourf = ax.contourf(
-            R,
-            Z,
-            field,
+            self.grid.R,
+            self.grid.Z,
+            value,
             cmap="magma",
             levels=20
         )
