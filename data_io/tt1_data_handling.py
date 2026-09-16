@@ -46,6 +46,7 @@ class HCN:
     position1: SensorGeometry
     position2: SensorGeometry
     measure: SensorData
+    len_los: float
 
 @dataclass
 class Interferometer:
@@ -247,7 +248,8 @@ class TT1Machine:
                     measure=SensorData(
                         time=hcn_data.n_e_line_average.time,
                         data=hcn_data.n_e_line_average.data,
-                    ) 
+                    ),
+                    len_los=np.abs(position1.z - position2.z)
                 )
                 self.interferometer.hcns.append(hcn)
 
