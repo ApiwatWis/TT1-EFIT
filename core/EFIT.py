@@ -186,7 +186,7 @@ class EFIT:
         )
 
         # index of nearest R grid for HCN line of sight
-        hcn_r = [h.position1[0].r for h in self.tt1.interferometer.hcns]
+        hcn_r = [h.position1.r for h in self.tt1.interferometer.hcns]
         self.i_hcn = [np.abs(self.grid.r_1d - r).argmin() for r in hcn_r]
 
 

@@ -43,8 +43,8 @@ class FluxLoop:
 class HCN:
     """IMAS-compliant data structure for a single flux loop."""
     identifier: str
-    position1: list[SensorGeometry]
-    position2: list[SensorGeometry]
+    position1: SensorGeometry
+    position2: SensorGeometry
     measure: SensorData
 
 @dataclass
@@ -230,16 +230,16 @@ class TT1Machine:
             # Fetch HCN data (unit in 1/m3)
             hcn_ids = db_entry.get('interferometer')
             for i, hcn_data in enumerate(hcn_ids.channel):
-                position1 = [SensorGeometry(
+                position1 = SensorGeometry(
                     r=float(hcn_data.line_of_sight.first_point.r),
                     z=float(hcn_data.line_of_sight.first_point.z),
                     angle_tor=float(hcn_data.line_of_sight.first_point.phi))
-                    ]
-                position2 = [SensorGeometry(
+                    
+                position2 = SensorGeometry(
                     r=float(hcn_data.line_of_sight.second_point.r),
                     z=float(hcn_data.line_of_sight.second_point.z),
                     angle_tor=float(hcn_data.line_of_sight.second_point.phi))
-                ]
+                
                 hcn = HCN(
                     identifier=getattr(hcn_data, 'name'),
                     position1=position1,
