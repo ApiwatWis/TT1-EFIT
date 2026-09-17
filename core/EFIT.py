@@ -902,6 +902,7 @@ class EFIT:
         # --- record uncertainties of quantities
         try:
             cov_u = self.plasma.calc_coeff_cov(self.plasma.U)
+            self.cov_u = cov_u
             H_u = self.plasma.calc_coeff_jacobian()
             self.sigma_psi = _cal_psi_error(cov_u, H_u)
             self.sigma_J = _cal_J_error(cov_u, H_u)
@@ -917,6 +918,7 @@ class EFIT:
             self.sigma_psi = np.full((self.grid.nr, self.grid.nz), np.inf)
             self.sigma_J = self.sigma_psi.copy()
             self.sigma_pressure = self.sigma_psi.copy()
+            self.cov_u = None
             self.R_err, self.Z_err = np.inf, np.inf
 
             self.linAlGError = True
@@ -948,10 +950,32 @@ class EFIT:
 
     def cal_n_line_SEM(self):
         #TODO: put 5 as len_los in hcn
-        var_density = self.cal_sigma_density()**2
-        return self.grid.dz / 5 * np.sqrt(
-            np.sum(var_density[self.i_hcn, :], axis=1)
-            )
+        if self.cov_u is None:
+            return np.full(len(self.i_hcn), np.inf)
+
+        # Density at every grid point is a linear function of the same fitted
+        # coefficients U (n = P(U)/T_profile, T_profile fixed), so points along
+        # one line of sight are NOT independent -- they all move together as U
+        # moves. Summing per-pixel variances (as if independent) ignores that
+        # shared dependence. Instead, build the row d(n_line)/dU directly --
+        # same construction as the pressure Jacobian, divided by T_profile and
+        # summed along each chord -- and propagate cov_u through THAT, which
+        # captures the full point-to-point covariance automatically.
+        H_p = self.plasma.calc_pressure_jacobian().reshape(self.grid.nr, self.grid.nz, -1)
+        H_p_los = H_p[self.i_hcn, :, :]                  # (n_channels, nz, num_basis)
+        T_los = self.T_profile[self.i_hcn, :]              # (n_channels, nz)
+
+        H_n_los = np.divide(
+            H_p_los, T_los[..., np.newaxis],
+            out=np.zeros_like(H_p_los),
+            where=T_los[..., np.newaxis] > 0
+        ) / 1.60218e-19                                    # eV -> J, matches cal_sigma_density
+
+        row = H_n_los.sum(axis=1)                          # d(sum_z n_z)/dU, per channel
+
+        var_n_line = np.einsum('ki,ij,kj->k', row, self.cov_u, row)
+
+        return self.grid.dz / 5 * np.sqrt(var_n_line)
     
     def cal_T_profile(self, psi_n):
         # T(psi_n), peaking at the axis (psi_n = 1) and vanishing at the edge
