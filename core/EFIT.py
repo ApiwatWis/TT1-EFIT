@@ -748,10 +748,15 @@ class EFIT:
             "Ip",
         ]
 
+        n_line_names = [
+            *(f'n{i+1}_line' for i in range(len(self.i_hcn))),
+            *(f'n{i+1}_line_SEM' for i in range(len(self.i_hcn)))
+            ]
+
         plasma_disp = np.empty((len(time_series), len(disp_quantity)))
         opt_signal = np.empty((len(time_series), len(signal_names)))
         plasma_signal = np.empty_like(opt_signal)
-        n_line_signal = np.empty((len(time_series), len(self.i_hcn)))
+        n_line_signal = np.empty((len(time_series), len(self.i_hcn)*2))
 
         # reconstruction time loop
         prev_R, prev_Z = 0.65, 0.0
@@ -784,7 +789,7 @@ class EFIT:
             ]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
-            n_line_signal[i] = self.n_line
+            n_line_signal[i] = np.concatenate((self.n_line, self.n_line_SEM))
             
             self.J_phi_scaled_init = self.J_phi_scaled
 
@@ -803,7 +808,7 @@ class EFIT:
             [key + '_plasma' for key in signal_names], 
             plasma_signal
             )
-        self.n_line_signal = cvt_dict_helper([f'n{i+1}_line' for i in range(n_line_signal.shape[1])], n_line_signal)
+        self.n_line_signal = cvt_dict_helper(n_line_names, n_line_signal)
 
         if save_hdf5:
             self.export_hdf5(filename=os.path.join('hdf5',f'{self.tt1.shot}.h5'))
@@ -921,6 +926,7 @@ class EFIT:
         # --- record data at hcn channels ---
         self.density_profile = self.cal_density_profile()
         self.n_line = self.cal_line_integrated(self.density_profile)
+        self.n_line_SEM = self.cal_n_line_SEM()
 
         return
 
@@ -928,9 +934,24 @@ class EFIT:
         'calculate lin integrated quantities from profile using line of sight of HCNS'
 
         line_values = profile[self.i_hcn, :]
-        line_integrated = self.grid.dz * np.sum(line_values, axis=1)
+        line_integrated = np.trapezoid(line_values, dx=self.grid.dz, axis=1)
 
         return line_integrated
+
+    def cal_sigma_density(self): 
+        #TODO: this can be added to _record_quantites but not yet necessary
+        return np.divide(
+            self.sigma_pressure, self.T_profile, 
+            out=np.zeros_like(self.grid.R),
+            where=(self.T_profile > 0)
+            ) / 1.60218e-19
+
+    def cal_n_line_SEM(self):
+        #TODO: put 5 as len_los in hcn
+        var_density = self.cal_sigma_density()**2
+        return self.grid.dz / 5 * np.sqrt(
+            np.sum(var_density[self.i_hcn, :], axis=1)
+            )
     
     def cal_T_profile(self, psi_n):
         # T(psi_n), peaking at the axis (psi_n = 1) and vanishing at the edge
