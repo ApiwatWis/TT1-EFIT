@@ -11,6 +11,7 @@ class PlasmaModel:
     def __init__(self, grid, mu0=4*np.pi*1e-7):
         self.mu0 = mu0
         self.grid = grid
+        self.eV_J = 1.60218e-19
 
         # --- Define basis functions ---
         # Pressure basis functions (yj) should be written as:
@@ -199,7 +200,7 @@ class PlasmaModel:
             )[0]
             for i in range(self.num_pressure_basis)
         ])
-        return np.abs(-self.delta_psi * np.dot(self.U[:self.num_pressure_basis], integral))
+        return np.abs(-self.delta_psi * np.dot(self.U[:self.num_pressure_basis], integral)) / self.eV_J
 
     def calc_plasma_pressure(self) -> np.ndarray:
         pressure = np.zeros_like(self.psi_n)
@@ -255,7 +256,7 @@ class PlasmaModel:
 
             H_p[flat_idx, :self.num_pressure_basis] = -self.delta_psi * integral
 
-        return H_p
+        return H_p / self.eV_J
 
 
     def calc_pressure_error(self, cov_u):

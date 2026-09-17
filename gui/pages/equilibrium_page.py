@@ -311,13 +311,13 @@ class EquilibriumPage(QWidget):
             (self.current_canvas, self.current_figure,
              self.solver.J_phi_scaled, "Toroidal Current", r"J [A/m$^2$]"),
             (self.pressure_canvas, self.pressure_figure,
-             self.solver.plasma_pressure, "Pressure", "p [Pa]"),
+             self.solver.plasma_pressure, "Pressure", r"p [ev/m$^3$]"),
             (self.psi_error_canvas, self.psi_error_figure,
-             self.solver.sigma_psi, "Flux Error", r"$\Delta\psi$"),
+             self.solver.sigma_psi, "Flux Error", r"$\sigma \psi$"),
             (self.current_error_canvas, self.current_error_figure,
-             self.solver.sigma_J, "Current Error", r"$\Delta J$"),
+             self.solver.sigma_J, "Current Error", r"$\sigma J$"),
             (self.pressure_error_canvas, self.pressure_error_figure,
-             self.solver.sigma_pressure, "Pressure Error", r"$\Delta p$"),
+             self.solver.sigma_pressure, "Pressure Error", r"$\sigma p$"),
         )
 
         for canvas, figure, values, _, contour_label in contour_plots:
@@ -327,7 +327,7 @@ class EquilibriumPage(QWidget):
             figure.clear()
             ax = figure.add_subplot(111)
 
-            self.solver.draw_contourf(ax, (self.solver.grid.R, self.solver.grid.Z, values), contour_label)
+            self.solver.draw_contourf(ax=ax, value=values, contour_label=contour_label)
 
             canvas.draw_idle()
 

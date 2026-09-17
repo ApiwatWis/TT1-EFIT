@@ -946,7 +946,7 @@ class EFIT:
             self.sigma_pressure, self.T_profile, 
             out=np.zeros_like(self.grid.R),
             where=(self.T_profile > 0)
-            ) / 1.60218e-19
+            )
 
     def cal_n_line_SEM(self):
         #TODO: put 5 as len_los in hcn
@@ -969,7 +969,7 @@ class EFIT:
             H_p_los, T_los[..., np.newaxis],
             out=np.zeros_like(H_p_los),
             where=T_los[..., np.newaxis] > 0
-        ) / 1.60218e-19                                    # eV -> J, matches cal_sigma_density
+        )
 
         row = H_n_los.sum(axis=1)                          # d(sum_z n_z)/dU, per channel
 
@@ -994,7 +994,7 @@ class EFIT:
             out=np.zeros_like(self.plasma_pressure),
             where=T_profile > 0
         )
-        return n / 1.60218e-19 # eV J  conversion
+        return n
                 
     def step_reconstruction(
         self,
