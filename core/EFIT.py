@@ -90,7 +90,7 @@ class EFIT:
 
 
         ### instantiate required classes for calculation ###
-        self.plasma = PlasmaModel()
+        self.plasma = PlasmaModel(self.grid)
         self.gm = GreenMatrixGenerator()
         self.newton_solver = NewtonExtremum(
             psi=np.zeros((self.grid.nr, self.grid.nz)),
@@ -116,7 +116,7 @@ class EFIT:
         self.lim_inner_surface_r, self.lim_inner_surface_z = self.tt1.get_inner_limiter_surface(R_center = self.R_center_vessel, Z_center=self.Z_center_vessel)
 
         # calculates or read existing green matrix
-        self.G_plasma_matrix = self.plasma.get_plasma_response(self.grid, self.gm)
+        self.G_plasma_matrix = self.plasma.get_plasma_response(self.gm)
 
         ### Derived parametes ###
         self.flux_pos =  self._extract_flux_loop_pos(self.flux_loop_indices)
@@ -554,7 +554,7 @@ class EFIT:
             if key not in history_dict: history_dict[key] = [value]
             else: history_dict[key].append(value)
         
-        psi_plasma = self.plasma.calc_plasma_flux(self.grid, self.J_phi_scaled_init, self.G_plasma_matrix)
+        psi_plasma = self.plasma.calc_plasma_flux(self.J_phi_scaled_init, self.G_plasma_matrix)
 
         # superposition the vacuum flux and plasma flux
         self.psi_i_plasma = psi_plasma
@@ -568,7 +568,7 @@ class EFIT:
             # using weighted SVD
 
             params = self.plasma.optimize_parameters(
-                self.grid, psi_total_n, 
+                psi_total_n, 
                 # --- experimental values ---
                 exp_Ip, exp_flux, exp_tangent, exp_normal,
                 self.vac_loops, self.vac_tangent, self.vac_normal,
@@ -590,7 +590,7 @@ class EFIT:
                 self.grid.R, psi_total_n, params
             )
 
-            psi_plasma_new = self.plasma.calc_plasma_flux(self.grid, J_phi_new, self.G_plasma_matrix)
+            psi_plasma_new = self.plasma.calc_plasma_flux(J_phi_new, self.G_plasma_matrix)
             psi_i_plasma_new = psi_plasma_new
             
             delta_psi_ = np.linalg.norm(psi_i_plasma_new - self.psi_i_plasma)
@@ -609,7 +609,7 @@ class EFIT:
             # (use total flux -- plasma self-field + coil field -- so the located axis
             # reflects the actual equilibrium position, not just where the current was seeded)
             macro_quant = self.plasma.get_macroscopic_parameters(
-                self.grid, psi_i_plasma_new + self.psi_coils, psi_edge
+                psi_i_plasma_new + self.psi_coils, psi_edge
             )
 
             # calculate change in norm of psi from last iteration    
@@ -867,7 +867,7 @@ class EFIT:
 
         def _cal_psi_error(cov_u, H_u):
             cov_psi = self.plasma.calc_psi_cov(
-                self.G_plasma_matrix, self.grid, H_u, cov_u
+                self.G_plasma_matrix, H_u, cov_u
             )
 
             sigma_psi = np.sqrt(np.diag(cov_psi)).reshape(self.grid.nr, self.grid.nz)
@@ -887,20 +887,20 @@ class EFIT:
 
         self.R_axis, self.Z_axis, self.a_minor = _cal_axis()
 
-        self.plasma_pressure = self.plasma.calc_plasma_pressure(self.grid)
+        self.plasma_pressure = self.plasma.calc_plasma_pressure()
 
         self.beta = self.plasma.calc_beta_poloidal(
-            self.plasma_pressure, self.grid,
+            self.plasma_pressure,
             self.snapshot['Ip'][0], self.a_minor
             )
 
         # --- record uncertainties of quantities
         try:
             cov_u = self.plasma.calc_coeff_cov(self.plasma.U)
-            H_u = self.plasma.calc_coeff_jacobian(self.grid)
+            H_u = self.plasma.calc_coeff_jacobian()
             self.sigma_psi = _cal_psi_error(cov_u, H_u)
             self.sigma_J = _cal_J_error(cov_u, H_u)
-            self.sigma_pressure = self.plasma.calc_pressure_error(self.grid, cov_u)
+            self.sigma_pressure = self.plasma.calc_pressure_error(cov_u)
 
             self.R_err, self.Z_err = self.newton_solver.location_error(self.sigma_psi)
 
@@ -932,21 +932,24 @@ class EFIT:
 
         return line_integrated
     
-    def cal_T_profile(self):
-        # Fall back to instance attributes if not provided
+    def cal_T_profile(self, psi_n):
+        # T(psi_n), peaking at the axis (psi_n = 1) and vanishing at the edge
+        # (psi_n = 0), matching this codebase's psi_n convention.
         Te_spitzer = self.snapshot["Te_spitzer"]
 
-        # Distance to plasma center
-        r_c2 = (self.grid.R - self.R_axis) ** 2 + (self.grid.Z - self.Z_axis) ** 2
-
-        plasma_mask = np.sqrt(r_c2) <= self.a_minor
-        self.T_profile = 3 * Te_spitzer * (1 - r_c2 / self.a_minor**2) * plasma_mask
+        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
+        self.T_profile = np.where(inside_plasma, 3 * Te_spitzer * psi_n, 0.0)
 
         return self.T_profile
 
     def cal_density_profile(self):
-        self.cal_T_profile()
-        return np.nan_to_num(self.plasma_pressure / self.T_profile, nan=0.0,neginf=0.0,posinf=0.0) / 1.60218e-19 # eV J  conversion
+        T_profile = self.cal_T_profile(self.psi_n)
+        n = np.divide(
+            self.plasma_pressure, T_profile,
+            out=np.zeros_like(self.plasma_pressure),
+            where=T_profile > 0
+        )
+        return n / 1.60218e-19 # eV J  conversion
                 
     def step_reconstruction(
         self,
