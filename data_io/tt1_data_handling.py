@@ -307,7 +307,27 @@ class TT1Machine:
 
     def _interp_group(self, key, t):
         return np.stack([f(t) for f in self._interp_cache[key]], axis=-1)
-        
+
+    def _correct_ip_hdf(self, pf, ip):
+        """
+        Corrects the Rogowski-measured Ip for the contribution of the HDF
+        (horizontal displacement field) coil currents, which couple into
+        the Ip measurement. Each HDF coil's current, weighted by its
+        (signed) turns and an empirical factor of 5, is summed; the
+        absolute value of that sum is added back to the measured Ip.
+
+        :param pf: Interpolated PF coil currents, shape (..., n_pf_coils).
+        :param ip: Interpolated Ip, shape (..., 1).
+        :return: Corrected Ip, same shape as ip.
+        """
+        hdf_idx = [i for i, coil in enumerate(self.pf_active.coil) if "hdf" in coil.name]
+        hdf_turns = np.array([self.pf_active.coil[i].turns for i in hdf_idx])
+        hdf_sum_current = np.sum(pf[..., hdf_idx] * hdf_turns * 5, axis=-1)
+
+        ip_corrected = ip.copy()
+        ip_corrected[..., 0] += np.abs(hdf_sum_current)
+        return ip_corrected
+
     def get_snapshot(self, time_point: float | np.array[float], FlipIVF=False):
         """
         Interpolates the data at a specific time point.
@@ -325,6 +345,9 @@ class TT1Machine:
                 if "vf" in coil.name.lower():
                     pf[i] *= -1
 
+        ip = self._interp_group("ip", time_point)
+        ip = self._correct_ip_hdf(pf, ip)
+
         snapshot = {
             "time": time_point,
             "time_ms": time_point * 1000,
@@ -334,7 +357,7 @@ class TT1Machine:
             "voltage_loops": self._interp_group("volt", time_point),
             "b_tangential": self._interp_group("btan", time_point),
             "b_normal": self._interp_group("bnorm", time_point),
-            "Ip": self._interp_group("ip", time_point),
+            "Ip": ip,
             "It": self._interp_cache["it"](time_point),
             "HCN": self._interp_group("hcn", time_point),
         }
