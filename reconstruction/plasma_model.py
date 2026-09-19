@@ -298,7 +298,7 @@ class PlasmaModel:
 
         beta_poloidal = 2.0 * self.mu0 * P_avg / B_theta**2
 
-        return beta_poloidal
+        return beta_poloidal * self.eV_J
 
     def _setup_weights(self, 
             flux_measured, tangent_measured, normal_measured, 
