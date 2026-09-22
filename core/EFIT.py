@@ -790,7 +790,7 @@ class EFIT:
 
             if self.delta_psi_record[-1] > self.tolerance:
                 print(f'Unconverged solution at {t=} s. Reinitializing!')
-                self.J_phi_scaled_int = self.initialize_scaled_J(prev_R, prev_Z)
+                self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
 
             prev_R, prev_Z = self.R_axis, self.Z_axis
 
