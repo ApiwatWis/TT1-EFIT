@@ -729,14 +729,22 @@ class EFIT:
 
     def series_reconstruction(
             self, 
+            t1=None, t2=None,
             time_step=2e-3,
             save_GEQDSK=False,
             save_hdf5=None,
             ):
         #TODO: keep only linAlgError == False
         # calculate discharge time and end
-        self.t1, self.t2 = self.tt1.get_discharge_time()
-        time_series = np.arange(self.t1,self.t2,time_step)
+
+        if t1 == None or t2 == None:
+            self.t1, self.t2 = self.tt1.get_discharge_time()
+            time_series = np.arange(self.t1,self.t2,time_step)
+
+        else:
+            self.t1 = t1
+            self.t2 = t2
+            time_series = np.arange(self.t1,self.t2, time_step)
 
         # plasma displacement result
         disp_quantity = [
