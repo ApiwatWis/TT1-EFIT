@@ -189,6 +189,12 @@ class EFIT:
         hcn_r = [h.position1.r for h in self.tt1.interferometer.hcns]
         self.i_hcn = [np.abs(self.grid.r_1d - r).argmin() for r in hcn_r]
 
+        # --- fraction conversion for HCN validation ---
+
+        # fraction assumption to convert Te to T
+        self.Te_T = 3/2
+        # fraction assumption to convert n to ne
+        self.ne_n = 3/2
 
     def set_sigma(self,sigma, print_weights=False):
         (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
@@ -983,7 +989,7 @@ class EFIT:
         Te_spitzer = self.snapshot["Te_spitzer"]
 
         inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
-        self.T_profile = np.where(inside_plasma, 3 * Te_spitzer * psi_n, 0.0)
+        self.T_profile = np.where(inside_plasma, self.Te_T * 2 * Te_spitzer * psi_n, 0.0)
 
         return self.T_profile
 
@@ -994,8 +1000,7 @@ class EFIT:
             out=np.zeros_like(self.plasma_pressure),
             where=T_profile > 0
         )
-        return n
-                
+        return n * self.ne_n**-1           
     def step_reconstruction(
         self,
         time,
