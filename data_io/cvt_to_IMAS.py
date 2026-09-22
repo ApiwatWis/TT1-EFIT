@@ -133,7 +133,7 @@ def cvt_IMAS(
     return dst_output
 
 if __name__ == '__main__':
-    shots_to_cvt = [2183]
+    shots_to_cvt = [4047,4048,4049,4051]
     shots_to_cvt = [str(shot) for shot in shots_to_cvt]
     print(shots_to_cvt)
     raw_dir = [
