@@ -7,7 +7,7 @@ from core.weight import calc_sigma_preshot
 
 warnings.filterwarnings('ignore')
 
-shot_lst = [4420]
+shot_lst = [2183]
 run_lst = [1003] * len(shot_lst)
 
 for shot_num, run_num in zip(shot_lst, run_lst):
