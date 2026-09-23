@@ -192,9 +192,9 @@ class EFIT:
         # --- fraction conversion for HCN validation ---
 
         # fraction assumption to convert Te to T
-        self.Te_T = 3/2
+        self.Te_T = 1.374
         # fraction assumption to convert n to ne
-        self.ne_n = 3/2
+        self.ne_n = 1.783
 
     def set_sigma(self,sigma, print_weights=False):
         (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma

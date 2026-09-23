@@ -21,6 +21,6 @@ for shot_num, run_num in zip(shot_lst, run_lst):
     solver.set_sigma(sigma, print_weights=True)
 
     solver.series_reconstruction(
-        t1=0.340,t2=0.400,
-        time_step=8e-3, save_GEQDSK=False, save_hdf5=True
+        # t1=0.340,t2=0.400,
+        time_step=2e-3, save_GEQDSK=False, save_hdf5=True
     )

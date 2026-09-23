@@ -29,7 +29,7 @@ raw_HCN3 = series_snapshot['HCN'][:, 2]
 
 # --- Hill climb optimization ---
 
-max_iteration = 1
+max_iteration = 1000
 
 
 def MSE_score(raw, calc):

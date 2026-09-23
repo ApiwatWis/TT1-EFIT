@@ -1,1 +1,1 @@
-Best: Te_T=1.5, ne_n=1.756, score=2.5765e+36
+Best: Te_T=1.374, ne_n=1.783, score=2.4851e+36
