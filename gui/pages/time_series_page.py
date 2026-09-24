@@ -29,6 +29,8 @@ DISPLACEMENT_SIGNALS = (
     "R_axis",
     "Z_axis",
     "a_minor",
+    "J_Rc",
+    "J_Zc",
 )
 
 DIAGNOSTIC_SIGNALS = (
@@ -42,6 +44,8 @@ SIGNAL_UNITS = {
     'R_axis': 'm',
     'Z_axis': 'm',
     'a_minor': 'm',
+    'J_Rc': 'm',
+    'J_Zc': 'm',
     **{f"flux_loops{i+1}": "Wb" for i in range(5)},
     **{f"GBP{i+1}T": "T" for i in range(12)},
     **{f"GBP{i+1}N": "T" for i in range(12)},
@@ -61,7 +65,15 @@ MAX_SIGNALS = 6
 ERROR_SIGNALS = {
     "R_axis": "R_err",
     "Z_axis": "Z_err",
+    "J_Rc": "J_Rc_err",
+    "J_Zc": "J_Zc_err",
 }
+
+# EFIT stores diagnostic series under suffixed keys:
+#   solver.opt_signal[f"{name}_opt"]        -> model
+#   solver.plasma_signal[f"{name}_plasma"]  -> measured
+MODEL_SUFFIX = "_opt"
+MEASURED_SUFFIX = "_plasma"
 
 
 class TimeSeriesPage(QWidget):
@@ -473,13 +485,13 @@ class TimeSeriesPage(QWidget):
         """
         Rebuild all stacked subplots.
 
-        R_axis:
-            R_axis + R_err error bars
+        R_axis / J_Rc:
+            value + R_err / J_Rc_err error bars
             fixed Y range: 0.45 -> 0.85
             vessel-center horizontal line
 
-        Z_axis:
-            Z_axis + Z_err error bars
+        Z_axis / J_Zc:
+            value + Z_err / J_Zc_err error bars
             fixed Y range: -0.2 -> 0.2
             vessel-center horizontal line
 
@@ -585,7 +597,7 @@ class TimeSeriesPage(QWidget):
                 # R axis
                 # -------------------------------------------------
 
-                if name == "R_axis":
+                if name in ("R_axis", "J_Rc"):
 
                     ax.set_ylim(
                         0.65 - 0.2,
@@ -604,7 +616,7 @@ class TimeSeriesPage(QWidget):
                 # Z axis
                 # -------------------------------------------------
 
-                elif name == "Z_axis":
+                elif name in ("Z_axis", "J_Zc"):
 
                     ax.set_ylim(
                         -0.2,
@@ -868,13 +880,13 @@ class TimeSeriesPage(QWidget):
 
                 model = np.asarray(
                     self.solver.opt_signal[
-                        name
+                        name + MODEL_SUFFIX
                     ]
                 )
 
                 measured = np.asarray(
                     self.solver.plasma_signal[
-                        name
+                        name + MEASURED_SUFFIX
                     ]
                 )
 
@@ -1216,13 +1228,13 @@ class TimeSeriesPage(QWidget):
                 self.solver,
                 "plasma_signal",
             )
-            and "Ip"
+            and "Ip" + MEASURED_SUFFIX
             in self.solver.plasma_signal
         ):
 
             ip_array = np.asarray(
                 self.solver.plasma_signal[
-                    "Ip"
+                    "Ip" + MEASURED_SUFFIX
                 ]
             )
 
