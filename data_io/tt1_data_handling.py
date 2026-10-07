@@ -572,16 +572,37 @@ class TT1Machine:
 
             # Label the coil with text on top of its highest element
             if show_legend and r_top_label is not None:
-                ax.text(
-                    r_top_label + 0.025,
-                    z_top_label + 0.01,
-                    coil.name.upper(),
-                    fontsize=10,
-                    va='bottom',
-                    ha='center',
-                    color='black',
-                    fontweight='bold'
-                )
+                label = coil.name.upper()
+
+                if label in ('VF1', 'OHF4'):
+                    # Put these labels below the bottom of the coil
+                    z_bottom_label = min(
+                        elem.z - elem.dz / 2
+                        for elem in coil.element
+                    )
+
+                    ax.text(
+                        r_top_label + 0.025,
+                        z_bottom_label - 0.02,
+                        label,
+                        fontsize=10,
+                        va='top',
+                        ha='center',
+                        color='black',
+                        fontweight='bold'
+                    )
+                else:
+                    # Default: label above the coil
+                    ax.text(
+                        r_top_label + 0.025,
+                        z_top_label + 0.01,
+                        label,
+                        fontsize=10,
+                        va='bottom',
+                        ha='center',
+                        color='black',
+                        fontweight='bold'
+                    )
 
         ax.set_aspect('equal')
 
