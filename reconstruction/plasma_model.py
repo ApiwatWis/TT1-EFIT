@@ -354,7 +354,10 @@ class PlasmaModel:
         def _projection_helper(probe_index, projection_function):
             theta = self.bprobe_pos[probe_index][-1]
             A_matrix[row_idx, j] = np.sum(
-                projection_function(G_bprobe[probe_index][...,0], G_bprobe[probe_index][...,1], theta)
+                projection_function(
+                    G_bprobe[probe_index][...,0], #g_br
+                    G_bprobe[probe_index][...,1], #g_bz
+                    theta)
                 * basis * dA
             )
 
