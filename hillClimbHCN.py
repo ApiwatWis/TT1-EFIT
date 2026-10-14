@@ -44,8 +44,8 @@ def perturb_param(solver, sigma=0.1):
     return param
 
 
-best_score = 1.639e18 ** 2
-best_param = (solver.Te_T, solver.ne_n)
+best_score = np.inf
+best_param = (3.143, 4.761)
 score_history = []
 
 for it in range(max_iteration):
@@ -56,7 +56,7 @@ for it in range(max_iteration):
             t1=t1, t2=t2,
             time_step=time_step, save_GEQDSK=False, save_hdf5=False
         )
-        n_line = solver.n_line_signal['n3_line'] / 5 + 0.25e19
+        n_line = solver.n_line_signal['n3_line'] / 0.8 + 0.25e19
         mse_score = MSE_score(raw_HCN3, n_line)
     except Exception as e:
         print(f"[iter {it}] reconstruction failed ({e}), reverting")
