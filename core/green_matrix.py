@@ -30,32 +30,32 @@ class GreenMatrixGenerator:
         """
         return (4 * R_s * R_d) / ((R_s + R_d)**2 + (z_d - z_s)**2)
 
-    def psi_green(self, R_s: float, z_s: float, R_d: float, z_d: float) -> float:
+    def psi_green(self, R_s, z_s, R_d, z_d):
         """
-        Calculates the Green's function for Poloidal Magnetic Flux (Psi).
-        Used for Flux Loop simulated signals.
-        
-        Returns:
-            G_psi (float): Flux per Ampere (Weber/A).
+        Green's function for poloidal flux (Wb/A), broadcast over array inputs.
+        Scalars in -> scalar out; arrays in -> array out (numpy broadcasting rules).
         """
-        # Avoid singularity (self-inductance is handled differently in full codes)
-        if np.isclose(R_s, R_d) and np.isclose(z_s, z_d):
-            return 0.0
-
-        # On the central geometric axis, poloidal flux is exactly zero
-        if np.isclose(R_d, 0.0):
-            return 0.0
-
-        k2 = self._calc_k_squared(R_s, z_s, R_d, z_d)
+        R_s, z_s, R_d, z_d = np.broadcast_arrays(
+            *(np.asarray(a, dtype=float) for a in (R_s, z_s, R_d, z_d))
+        )
+ 
+        # Singular cases: source coincident with detector, or detector on the axis
+        singular = (np.isclose(R_s, R_d) & np.isclose(z_s, z_d)) | np.isclose(R_d, 0.0)
+ 
+        # Dummy k2 at singular points so ellipk/ellipe and the 1/k stay finite
+        k2 = np.where(singular, 0.5, self._calc_k_squared(R_s, z_s, R_d, z_d))
         k = np.sqrt(k2)
-        
         K = ellipk(k2)
         E = ellipe(k2)
+ 
+        term1 = (2.0 - k2) * K - 2.0 * E
+        factor = self.mu0 * np.sqrt(R_s * R_d) / k / (2.0 * np.pi)
+        G = -factor * term1
+ 
+        G = np.where(singular, 0.0, G)
         
-        term1 = ((2 - k2) * K) - (2 * E)
-        factor = (self.mu0 * np.sqrt(R_s * R_d)) / k  / (2*np.pi) # multiply by mu0 to retrieve solution of G-S
-        
-        return factor * term1 * -1
+        return G[()]   # 0-d array -> Python/numpy scalar; arrays pass through unchanged
+ 
 
     def b_field_green(self, R_s: float, z_s: float, R_d: float, z_d: float):
         """
