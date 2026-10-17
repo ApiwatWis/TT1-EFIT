@@ -212,24 +212,6 @@ class EFIT:
             for diagnostic, weight in zip(self.diagnostic_names, self.weights):
                 print(f"{diagnostic}: weight = {weight:.6e}")
 
-    # BUG: this checking function is incomplete for other variables beside snapshot
-    def _check_existance(self, param):
-        """
-        helper function to check existence of derived parameters before calculation
-        :param param: name of parameter to check
-        """
-
-        if param is not None: return
-
-        # dictionary linking parameters to function to execute
-        name_function_dict: dict = {
-            self.snapshot: self.load_snapshot.__name__,
-            self.G_coils_matrix: self._cal_G_coils_matrix.__name__,
-        }
-        raise ValueError(
-            f"Undefined parameters! Execute '{name_function_dict[param]}' first!"
-        )
-
     def load_snapshot(self, time:float) -> None:
         """
         load experimental data at time 't' into snapshot 
@@ -295,8 +277,6 @@ class EFIT:
         """
         Calculate contribution from the machine's coils to the poloidal flux (psi)
         """
-        # Ensure that all required derived parameters exist
-        self._check_existance(self.snapshot)
         if self.G_coils_matrix is None: self.G_coils_matrix = self._cal_G_coils_matrix()
 
         num_pf_coils = len(self.tt1.pf_active.coil)
@@ -326,9 +306,6 @@ class EFIT:
             The factor :math:`2\pi` converts the flux from a per-radian quantity to the
             total flux over a full revolution.
         """
-        # Ensure that all required derived parameters exist
-        self._check_existance(self.snapshot)
-
         self.vac_loops = np.zeros(len(np.array(self.tt1.magnetics.flux_loop)[self.flux_loop_indices]))
         for k, (R_d, z_d) in enumerate(self.flux_pos):
             for pf_i, coil in enumerate(self.tt1.pf_active.coil):
@@ -513,8 +490,7 @@ class EFIT:
     
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
-        self._check_existance(self.snapshot)
-        
+
         # --- prepare parameters ---
         if self.psi_coils is None: self.psi_coils = self.cal_vacuum_flux_on_grid()
         if self.vac_loops is None: self.vac_loops = self._cal_vacuum_flux_at_loop()
