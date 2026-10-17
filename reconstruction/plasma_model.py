@@ -8,8 +8,10 @@ class PlasmaModel:
     """
     Handles the physics of the plasma current density for Grad-Shafranov.
     """
-    def __init__(self, mu0=4*np.pi*1e-7):
+    def __init__(self, grid, mu0=4*np.pi*1e-7):
         self.mu0 = mu0
+        self.grid = grid
+        self.eV_J = 1.60218e-19
 
         # --- Define basis functions ---
         # Pressure basis functions (yj) should be written as:
@@ -99,11 +101,12 @@ class PlasmaModel:
         # Scale the entire 2D current profile
         return J_phi * scaling_factor
     
-    def get_plasma_response(self, grid, gm):
+    def get_plasma_response(self, gm):
         """
         Loads the precomputed Green's matrix from disk, or calculates and saves it
         if the file does not exist yet.
         """
+        grid = self.grid
 
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         filename = os.path.join(
@@ -141,12 +144,12 @@ class PlasmaModel:
             np.save(filename, G_matrix)
             return G_matrix  
         
-    def calc_plasma_flux(self, grid, J_phi: np.ndarray, G_matrix: np.ndarray) -> np.ndarray:
+    def calc_plasma_flux(self, J_phi: np.ndarray, G_matrix: np.ndarray) -> np.ndarray:
         """
         Calculates the plasma flux instantly using matrix multiplication.
         """
         # Current (Amperes) in each pixel = J_phi * area
-        I_grid = J_phi * (grid.dr * grid.dz)
+        I_grid = J_phi * (self.grid.dr * self.grid.dz)
         
         # Matrix multiplication over the source axes (0 and 1)
         # This collapses the 4D matrix against the 2D current grid, leaving a 2D flux grid
@@ -197,9 +200,9 @@ class PlasmaModel:
             )[0]
             for i in range(self.num_pressure_basis)
         ])
-        return np.abs(-self.delta_psi * np.dot(self.U[:self.num_pressure_basis], integral))
+        return np.abs(-self.delta_psi * np.dot(self.U[:self.num_pressure_basis], integral)) / self.eV_J
 
-    def calc_plasma_pressure(self, grid) -> np.ndarray:
+    def calc_plasma_pressure(self) -> np.ndarray:
         pressure = np.zeros_like(self.psi_n)
 
         inside_plasma = (self.psi_n >= 0.0) & (self.psi_n <= 1.0)
@@ -212,7 +215,7 @@ class PlasmaModel:
 
         return pressure
 
-    def calc_pressure_jacobian(self, grid):
+    def calc_pressure_jacobian(self):
         """
         Construct the Jacobian H_p = dP/dU for the plasma pressure.
 
@@ -220,10 +223,6 @@ class PlasmaModel:
         the toroidal-field coefficients (beta_i) have zero effect — so
         those columns are left as zero, matching the column layout used
         by calc_coeff_jacobian.
-
-        Parameters
-        ----------
-        grid : EquilibriumGrid
 
         Returns
         -------
@@ -247,7 +246,7 @@ class PlasmaModel:
 
             integral = np.array([
                 quad(
-                    lambda psi: self.pressure_basis[i](grid.R[idx], psi) / grid.R[idx],
+                    lambda psi: self.pressure_basis[i](1, psi),
                     0, psi_n_val
                 )[0]
                 for i in range(self.num_pressure_basis)
@@ -257,10 +256,10 @@ class PlasmaModel:
 
             H_p[flat_idx, :self.num_pressure_basis] = -self.delta_psi * integral
 
-        return H_p
+        return H_p / self.eV_J
 
 
-    def calc_pressure_error(self, grid, cov_u):
+    def calc_pressure_error(self, cov_u):
         """
         Propagate coefficient covariance (cov_u) through the pressure
         Jacobian (H_p) into a pressure uncertainty map, mirroring how
@@ -268,7 +267,6 @@ class PlasmaModel:
 
         Parameters
         ----------
-        grid : EquilibriumGrid
         cov_u : (P, P)
             Covariance of fitted coefficients, e.g. from calc_coeff_cov.
 
@@ -278,21 +276,21 @@ class PlasmaModel:
             1-sigma uncertainty on the pressure profile.
         """
 
-        H_p = self.calc_pressure_jacobian(grid)
+        H_p = self.calc_pressure_jacobian()
 
         cov_pressure = H_p @ cov_u @ H_p.T
 
         sigma_pressure = np.sqrt(np.diag(cov_pressure)).reshape(
-            grid.nr, grid.nz
+            self.grid.nr, self.grid.nz
         )
 
         return sigma_pressure
 
-    def calc_beta_poloidal(self, pressure_mesh, grid, Ip, a_minor):
+    def calc_beta_poloidal(self, pressure_mesh, Ip, a_minor):
         a_minor += 1e-10 ## safeguard zero division
-        dA = grid.dr * grid.dz
+        dA = self.grid.dr * self.grid.dz
 
-        weights = grid.R * dA
+        weights = self.grid.R * dA
 
         P_avg = np.sum(pressure_mesh * weights) / np.sum(weights)
 
@@ -300,7 +298,7 @@ class PlasmaModel:
 
         beta_poloidal = 2.0 * self.mu0 * P_avg / B_theta**2
 
-        return beta_poloidal
+        return beta_poloidal * self.eV_J
 
     def _setup_weights(self, 
             flux_measured, tangent_measured, normal_measured, 
@@ -324,15 +322,15 @@ class PlasmaModel:
         
         return w_total
 
-    def _setup_basis_functions(self, psi_n, grid):
+    def _setup_basis_functions(self, psi_n):
 
         inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
           
-        R_in = grid.R[inside_plasma]
+        R_in = self.grid.R[inside_plasma]
         psi_in = psi_n[inside_plasma]
 
         B = [
-            np.zeros_like(grid.R) for _ in range(self.num_basis)
+            np.zeros_like(self.grid.R) for _ in range(self.num_basis)
             ]
 
         for i in range(self.num_basis): 
@@ -356,7 +354,10 @@ class PlasmaModel:
         def _projection_helper(probe_index, projection_function):
             theta = self.bprobe_pos[probe_index][-1]
             A_matrix[row_idx, j] = np.sum(
-                projection_function(G_bprobe[probe_index][...,0], G_bprobe[probe_index][...,1], theta)
+                projection_function(
+                    G_bprobe[probe_index][...,0], #g_br
+                    G_bprobe[probe_index][...,1], #g_bz
+                    theta)
                 * basis * dA
             )
 
@@ -405,7 +406,7 @@ class PlasmaModel:
         return b_vector
 
     def optimize_parameters(self, 
-        grid, psi_n, exp_Ip, 
+        psi_n, exp_Ip, 
         flux_measured, tangent_measured, normal_measured,
         vac_flux, vac_tangent, vac_normal,
         G_flux, G_bprobe, 
@@ -415,7 +416,6 @@ class PlasmaModel:
         Optimizes the free profile parameters using weighted least-squares with
         optional Tikhonov (ridge) regularization.
 
-        :param grid: EquilibriumGrid object
         :param psi_n: 2D array of the current iteration's normalized flux
         :param exp_Ip: Total measured plasma current [Amperes]
         :param flux_measured: List/Array of experimental flux loop measurements
@@ -441,11 +441,11 @@ class PlasmaModel:
         self.w_total = w_total
         
         # 2. Setup Basis Functions (Evaluated only inside the plasma)
-        bases = self._setup_basis_functions(psi_n, grid)
+        bases = self._setup_basis_functions(psi_n)
         self.bases = bases
         
         # 3. Build the Response Matrix (A)
-        dA = grid.dr * grid.dz
+        dA = self.grid.dr * self.grid.dz
         A_matrix = self._build_A(
             w_total, flux_measured, tangent_measured,
             G_flux, G_bprobe, dA, bases
@@ -494,13 +494,9 @@ class PlasmaModel:
 
         return cov
 
-    def calc_coeff_jacobian(self, grid):
+    def calc_coeff_jacobian(self):
         """
         Construct the Jacobian H_U = dJ/dU.
-
-        Parameters
-        ----------
-        grid : EquilibriumGrid
 
         Returns
         -------
@@ -512,7 +508,7 @@ class PlasmaModel:
                     [alpha1 ... alphaNp beta1 ... betaNt]
         """
 
-        R = grid.R.ravel()
+        R = self.grid.R.ravel()
 
         H_u = np.zeros((R.size, self.num_basis))
 
@@ -527,7 +523,7 @@ class PlasmaModel:
 
         return H_u    
 
-    def calc_psi_cov(self, G_plasma, grid, H_u, cov_u, H_psi=None,cov_psi_prev=None,cov_cross=None):
+    def calc_psi_cov(self, G_plasma, H_u, cov_u, H_psi=None,cov_psi_prev=None,cov_cross=None):
         """
         Propagate covariance through one Picard iteration.
 
@@ -580,24 +576,24 @@ class PlasmaModel:
         #
         # Cov(psi)=G Cov(J) G^T
         # --------------------------------
-        N = grid.nr * grid.nz
+        N = self.grid.nr * self.grid.nz
         G = G_plasma.reshape(N, N)
 
-        area = grid.dr * grid.dz
+        area = self.grid.dr * self.grid.dz
 
         cov_psi = area**2 * G @ cov_J @ G.T
 
         return cov_psi
 
-    def get_macroscopic_parameters(self, grid, psi_total, psi_edge, vessel_mask=None):
+    def get_macroscopic_parameters(self, psi_total, psi_edge, vessel_mask=None):
         """
         Computes the macroscopic plasma parameters from the solved Grad-Shafranov equilibrium.
-        :param grid: EquilibriumGrid object containing R, Z coordinates
         :param psi_total: 2D array of the converged total poloidal flux (Webers)
         :param psi_edge: Edge flux value
         :param vessel_mask: Optional boolean mask array where True indicates points inside the vacuum vessel
         :return: A dictionary containing R_axis, Z_axis
         """
+        grid = self.grid
 
         # Magnetic Axis (Assuming positive Ip Hill topology)
         if vessel_mask is not None: # If a vessel mask is provided, only consider points inside the vessel for finding the axis
@@ -631,11 +627,10 @@ class PlasmaModel:
             'a_minor': a_minor
         }
    
-    def plot_flux_map(self, grid, psi_total, psi_edge, machine=None, added_text=None, show_grid: bool = True, show_legend: bool = True, ax=None):
+    def plot_flux_map(self, psi_total, psi_edge, machine=None, added_text=None, show_grid: bool = True, show_legend: bool = True, ax=None):
         """
         Plots the 2D poloidal flux map with the plasma LCFS and optional machine hardware.
         
-        :param grid: EquilibriumGrid object
         :param psi_total: 2D array of total poloidal flux
         :param psi_edge: The flux value at the separatrix or limiter boundary
         :param machine: TT1Machine object containing hardware geometry (optional)
@@ -644,6 +639,7 @@ class PlasmaModel:
         :param show_limiter: Boolean to toggle the physical limiter display
         :param show_coils: Boolean to toggle the Poloidal Field (PF) coils display
         """
+        grid = self.grid
         if ax is None:
             fig, ax = plt.subplots(figsize=(6, 8))
             created_fig = True

@@ -40,6 +40,19 @@ class FluxLoop:
     measure: SensorData
 
 @dataclass
+class HCN:
+    """IMAS-compliant data structure for a single flux loop."""
+    identifier: str
+    position1: SensorGeometry
+    position2: SensorGeometry
+    measure: SensorData
+    len_los: float
+
+@dataclass
+class Interferometer:
+    hcns: list[HCN] = field(default_factory=list)
+
+@dataclass
 class BProbe:
     """IMAS-compliant data structure for a single magnetic probe."""
     identifier: str
@@ -50,6 +63,7 @@ class BProbe:
 class MagneticsIDS:
     """IMAS-compliant data structure for magnetics data."""
     flux_loop: list[FluxLoop] = field(default_factory=list)
+    voltage_loop: list[FluxLoop] = field(default_factory=list)
     b_field_pol_probe: list[BProbe] = field(default_factory=list)
     b_field_tor_probe: list[BProbe] = field(default_factory=list)
     ip: list[SensorData] = field(default_factory=list)
@@ -110,6 +124,8 @@ class TT1Machine:
         self.pf_active = PFActiveIDS()
         self.tf = SensorData()
         self.magnetics = MagneticsIDS()
+        self.interferometer = Interferometer()
+        self.eletron_temperature = SensorData()
         self.wall = WallIDS()
         self.user = 'apiwat'
         self.machine = 'tt1'
@@ -143,6 +159,7 @@ class TT1Machine:
                     ),
                     turns=coil_data.element[0].turns_with_sign
                 )
+                
                 self.pf_active.coil.append(pf_coil)
 
             # Fetch Toroidal Field (TF) coils data
@@ -165,6 +182,19 @@ class TT1Machine:
                     )
                 )
                 self.magnetics.flux_loop.append(flux_loop)
+
+            # voltage loop (same diagnostic as flux different signal)
+            for i, vp_data in enumerate(magnetics_ids.flux_loop):
+                positions = [SensorGeometry(r=float(pos.r), z=float(pos.z), angle_tor=float(pos.phi)) for pos in vp_data.position]
+                voltage_loop = FluxLoop(
+                    identifier=getattr(vp_data, 'name', f"F{i}"),
+                    position=positions,
+                    measure=SensorData(
+                        time=vp_data.voltage.time, 
+                        data=vp_data.voltage.data 
+                    )
+                )
+                self.magnetics.voltage_loop.append(voltage_loop)
 
             for i, bp_data in enumerate(magnetics_ids.b_field_pol_probe):
 
@@ -198,6 +228,31 @@ class TT1Machine:
                 except (IndexError, AttributeError):
                     pass
 
+            # Fetch HCN data (unit in 1/m3)
+            hcn_ids = db_entry.get('interferometer')
+            for i, hcn_data in enumerate(hcn_ids.channel):
+                position1 = SensorGeometry(
+                    r=float(hcn_data.line_of_sight.first_point.r),
+                    z=float(hcn_data.line_of_sight.first_point.z),
+                    angle_tor=float(hcn_data.line_of_sight.first_point.phi))
+                    
+                position2 = SensorGeometry(
+                    r=float(hcn_data.line_of_sight.second_point.r),
+                    z=float(hcn_data.line_of_sight.second_point.z),
+                    angle_tor=float(hcn_data.line_of_sight.second_point.phi))
+                
+                hcn = HCN(
+                    identifier=getattr(hcn_data, 'name'),
+                    position1=position1,
+                    position2=position2,
+                    measure=SensorData(
+                        time=hcn_data.n_e_line_average.time,
+                        data=hcn_data.n_e_line_average.data,
+                    ),
+                    len_los=np.abs(position1.z - position2.z)
+                )
+                self.interferometer.hcns.append(hcn)
+
             # Fetch wall data
             wall_ids = db_entry.get('wall')
             if len(wall_ids.description_2d) > 0:
@@ -226,74 +281,96 @@ class TT1Machine:
         except Exception as e:
             print(f"An error occurred while loading discharge data: {e}")
 
-    def get_snapshot(self, time_point: float, FlipIVF=False) -> dict:
+    def _build_interp_cache(self):
+        """Build interpolation functions once."""
+        if hasattr(self, "_interp_cache"):
+            return
+
+        def build(signals):
+            return [interp1d(s.time, s.data,
+                            bounds_error=False,
+                            fill_value="extrapolate")
+                    for s in signals if s.time.size]
+
+        self._interp_cache = {
+            "pf": build([c.current for c in self.pf_active.coil]),
+            "flux": build([f.measure for f in self.magnetics.flux_loop]),
+            "volt": build([v.measure for v in self.magnetics.voltage_loop]),
+            "btan": build([b.measure for b in self.magnetics.b_field_pol_probe]),
+            "bnorm": build([b.measure for b in self.magnetics.b_field_tor_probe]),
+            "ip": build(self.magnetics.ip),
+            "hcn": build([h.measure for h in self.interferometer.hcns]),
+            "it": interp1d(self.tf.time, self.tf.data,
+                        bounds_error=False,
+                        fill_value="extrapolate"),
+        }
+
+    def _interp_group(self, key, t):
+        return np.stack([f(t) for f in self._interp_cache[key]], axis=-1)
+
+    def _correct_ip_hdf(self, pf, ip):
+        """
+        Corrects the Rogowski-measured Ip for the contribution of the HDF
+        (horizontal displacement field) coil currents, which couple into
+        the Ip measurement. Each HDF coil's current, weighted by its
+        (signed) turns and an empirical factor of 5, is summed; the
+        absolute value of that sum is added back to the measured Ip.
+
+        :param pf: Interpolated PF coil currents, shape (..., n_pf_coils).
+        :param ip: Interpolated Ip, shape (..., 1).
+        :return: Corrected Ip, same shape as ip.
+        """
+        hdf_idx = [i for i, coil in enumerate(self.pf_active.coil) if "hdf" in coil.name]
+        hdf_turns = np.array([self.pf_active.coil[i].turns for i in hdf_idx])
+        hdf_sum_current = np.sum(pf[..., hdf_idx] * hdf_turns * 5, axis=-1)
+
+        ip_corrected = ip.copy()
+        ip_corrected[..., 0] += np.abs(hdf_sum_current)
+        return ip_corrected
+
+    def get_snapshot(self, time_point: float | np.array[float], FlipIVF=False):
         """
         Interpolates the data at a specific time point.
         
-        :param time_point: The time in seconds to interpolate the data at. [s]
+        :param time_point: The time in seconds to interpolate the data at. [s] (can be time step or time series)
         :param FlipIVF: Whether to flip the IVF data.
         :return: A dictionary with interpolated values for PF currents, flux loops, B-probes, and plasma current.
         """
 
+        self._build_interp_cache()
+
+        pf = self._interp_group("pf", time_point)
+        if FlipIVF:
+            for i, coil in enumerate(self.pf_active.coil):
+                if "vf" in coil.name.lower():
+                    pf[i] *= -1
+
+        ip = self._interp_group("ip", time_point)
+        ip = self._correct_ip_hdf(pf, ip)
+
         snapshot = {
-            'time': time_point,
-            'time_ms': time_point * 1000.0,  # Convert to milliseconds
-            'FlipIVF': FlipIVF,
-            'pf_currents': [],
-            'flux_loops': [],
-            'b_tangential': [],
-            'b_normal': [],
-            'Ip': [],  # plasma current            
-            'It': None   # toroidal field coils current
+            "time": time_point,
+            "time_ms": time_point * 1000,
+            "FlipIVF": FlipIVF,
+            "pf_currents": pf,
+            "flux_loops": self._interp_group("flux", time_point),
+            "voltage_loops": self._interp_group("volt", time_point),
+            "b_tangential": self._interp_group("btan", time_point),
+            "b_normal": self._interp_group("bnorm", time_point),
+            "Ip": ip,
+            "It": self._interp_cache["it"](time_point),
+            "HCN": self._interp_group("hcn", time_point),
         }
 
-        # Check if time_point is valid
-        if time_point > 0.5:
-            print(f"time_point = {time_point} must be in unit of seconds.")
-            return snapshot
-
-        # Interpolate PF coil currents
-        for coil in self.pf_active.coil:
-            if coil.current.time.size > 0:
-                f = interp1d(coil.current.time, coil.current.data, bounds_error=False, fill_value="extrapolate")
-                if FlipIVF and 'vf' in coil.name.lower():   # Flip the sign of I_VF
-                    snapshot['pf_currents'].append(-float(f(time_point)))
-                else:
-                    snapshot['pf_currents'].append(float(f(time_point)))
-
-
-        # Interpolate flux loop data
-        for fl in self.magnetics.flux_loop:
-            if fl.measure.time.size > 0:
-                f = interp1d(fl.measure.time, fl.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['flux_loops'].append(float(f(time_point)))
-
-        # Interpolate Poloidal B-probe data
-        for bp in self.magnetics.b_field_pol_probe:
-            if bp.measure.time.size > 0:
-                f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['b_tangential'].append(float(f(time_point)))
-
-        # Interpolate Phi B-probe data
-        for bp in self.magnetics.b_field_tor_probe:
-            if bp.measure.time.size > 0:
-                f = interp1d(bp.measure.time, bp.measure.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['b_normal'].append(float(f(time_point)))
-
-        # Interpolate Plasma Current (Ip)
-        for ip_data in self.magnetics.ip:
-            if ip_data.time.size > 0:
-                f = interp1d(ip_data.time, ip_data.data, bounds_error=False, fill_value="extrapolate")
-                snapshot['Ip'].append(float(f(time_point)))
-        
-        # Interpolate Tf current (It)
-        if self.tf.data.size > 0:
-            f = interp1d(self.tf.time, self.tf.data, bounds_error=False, fill_value="extrapolate")
-            snapshot['It'] = float(f(time_point))
-
+        snapshot["Te_spitzer"] = self._cal_Te(snapshot)
 
         return snapshot
 
+    def _cal_Te(self, snapshot, R = 0.65, a = 0.2, ln_lambda = 17):
+        # Te_spitzer may be Nan due to negative VP in case of discontinuity
+        constant = 1e-4 * R * ln_lambda / a**2
+        return (constant * snapshot['Ip'][...,0] / snapshot['voltage_loops'][...,0])**(2/3)
+    
     def get_inner_limiter_surface(self, R_center: float = 0.65, Z_center: float = 0.0):
         """
         Automatically extracts the continuous plasma-facing inner boundary 
@@ -395,63 +472,78 @@ class TT1Machine:
         for bp in self.magnetics.b_field_tor_probe:
             print(f"B-Probe: {bp.identifier} -> R: {bp.position.r:.4f}, Z: {bp.position.z:.4f}")
 
-    def plot_geometry(self, ax=None, show_legend=True):
-        """Plots the vessel wall, limiters, PF coils, and magnetic sensors.
-        
+    def plot_pf_coils(self, ax=None, show_legend=True):
+        """Plots the PF coils (ohf coils as boxes with text labels, hdf coils as green lines with text labels).
         Args:
             ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
-            t1 (float, optional): The start time for the plot.
-            t2 (float, optional): The end time for the plot.
-            show_legend (bool): Whether to draw the legend.
-            
+            show_legend (bool): Whether to draw text labels for the ohf and hdf coils.
         Returns:
             matplotlib.axes.Axes: The axes object containing the plot.
         """
         import matplotlib.pyplot as plt
         import matplotlib.patches as patches
+        import numpy as np
 
-        color_cycle = ['k', 'r', 'b', 'g', 'c', 'm', 'y']  # black, red, blue, green, cyan, magenta, yellow
-
-        # 1. Check if an axis was passed in. If not, create one.
         if ax is None:
             fig, ax = plt.subplots(figsize=(6, 8))
             is_standalone = True
         else:
             is_standalone = False
 
-        # Plot Limiters
-        for i, lim in enumerate(self.wall.limiter):
-            if len(lim.r) > 0 and len(lim.z) > 0:
-                ax.plot(lim.r, lim.z, 'grey', linewidth=1, label=lim.name if i == 0 else "")
-
         # Plot Vessel
-        for i, ves in enumerate(self.wall.vessel):
+        for ves in self.wall.vessel:
             if len(ves.r) > 0 and len(ves.z) > 0:
-                ax.plot(ves.r, ves.z, 'k-', linewidth=2, label=ves.name if i == 0 else "")
+                ax.plot(ves.r, ves.z, 'k-', linewidth=2)
 
-        # Plot B-probes
-        if self.magnetics.b_field_pol_probe:
-            R_bprobe = [probe.position.r for probe in self.magnetics.b_field_pol_probe]
-            Z_bprobe = [probe.position.z for probe in self.magnetics.b_field_pol_probe]
-            ax.plot(R_bprobe, Z_bprobe, 'bs', markersize=4, label='B-probes')
+        # Plot Limiters
+        plot_lim_flag = False
+        for lim in self.wall.limiter:
+            if len(lim.r) > 0 and len(lim.z) > 0:
+                ax.plot(
+                    lim.r, lim.z, 'grey', linewidth=1,
+                    label='limiter surface' if not plot_lim_flag else ''
+                )
+                plot_lim_flag = True
 
-        # Plot flux loops
-        if self.magnetics.flux_loop:
-            R_flux = []
-            Z_flux = []
-            for loop in self.magnetics.flux_loop:
-                if len(loop.position) > 0:
-                    R_flux.append(loop.position[0].r)
-                    Z_flux.append(loop.position[0].z)
-            if R_flux:
-                ax.plot(R_flux, Z_flux, 'ro', markersize=4, label='Flux loops')
+        # Center point and label radius for hdf coils, placed on a circumferential line
+        center_r, center_z = 0.65, 0.00
+        hdf_label_radius = 0.35  # larger than the ohf coil label offsets
 
-        # Plot PF coils
         for i, coil in enumerate(self.pf_active.coil):
-            Total_element = len(coil.element)
-            # Optional: Comment out the print statement if it gets too noisy during overlays
-            # print(f"Coil: {coil.name}, Total Elements: {Total_element}") 
-            for j, elem in enumerate(coil.element):          
+            if 'hdf' in coil.name:
+                # Plot hdf coils as a single line through element centers
+                R_coords = [elem.r for elem in coil.element]
+                Z_coords = [elem.z for elem in coil.element]
+                if R_coords and Z_coords:
+                    ax.plot(R_coords, Z_coords, color='brown', linewidth=2)
+
+                    # Label the coil on a circle of constant radius around (center_r, center_z),
+                    # at the same angle as the coil's midpoint
+                    if show_legend:
+                        mid_idx = len(R_coords) // 2
+                        r_mid = R_coords[mid_idx]
+                        z_mid = Z_coords[mid_idx]
+
+                        theta = np.arctan2(z_mid - center_z, r_mid - center_r)
+                        r_label = center_r + hdf_label_radius * np.cos(theta)
+                        z_label = center_z + hdf_label_radius * np.sin(theta)
+
+                        ax.text(
+                            r_label,
+                            z_label,
+                            coil.name.upper(),
+                            fontsize=8,
+                            va='center',
+                            ha='center',
+                            fontweight='bold'
+                        )
+                continue
+
+            r_top_label = None
+            z_top_label = None
+            max_z_top = -float('inf')
+
+            for elem in coil.element:
                 r_center = elem.r
                 z_center = elem.z
                 width = elem.dr
@@ -461,26 +553,237 @@ class TT1Machine:
                 z_lower_left = z_center - (height / 2)
 
                 rect_patch = patches.Rectangle(
-                    (r_lower_left, z_lower_left), 
-                    width, 
-                    height, 
-                    linewidth=1, 
-                    edgecolor='brown', 
-                    facecolor=color_cycle[i % len(color_cycle)], 
-                    label=f'PF Coils ({coil.name})' if j == 0 else "",
-                    alpha=0.6                    
+                    (r_lower_left, z_lower_left),
+                    width,
+                    height,
+                    linewidth=1,
+                    edgecolor='brown',
+                    facecolor='none',
+                    alpha=0.6
                 )
-                ax.add_patch(rect_patch)            
+                ax.add_patch(rect_patch)
 
-        # 2. Set spatial properties that apply whether overlayed or standalone
+                # Track the topmost point across all elements of this coil
+                elem_top = z_center + height / 2
+                if elem_top > max_z_top:
+                    max_z_top = elem_top
+                    r_top_label = r_center
+                    z_top_label = elem_top
+
+            # Label the coil with text on top of its highest element
+            if show_legend and r_top_label is not None:
+                label = coil.name.upper()
+
+                if label in ('VF1', 'OHF4'):
+                    # Put these labels below the bottom of the coil
+                    z_bottom_label = min(
+                        elem.z - elem.dz / 2
+                        for elem in coil.element
+                    )
+
+                    ax.text(
+                        r_top_label + 0.025,
+                        z_bottom_label - 0.02,
+                        label,
+                        fontsize=10,
+                        va='top',
+                        ha='center',
+                        color='black',
+                        fontweight='bold'
+                    )
+                else:
+                    # Default: label above the coil
+                    ax.text(
+                        r_top_label + 0.025,
+                        z_top_label + 0.01,
+                        label,
+                        fontsize=10,
+                        va='bottom',
+                        ha='center',
+                        color='black',
+                        fontweight='bold'
+                    )
+
         ax.set_aspect('equal')
-        
-        if show_legend:
-            # When overlaying, you might want to adjust the bbox_to_anchor 
-            # so it doesn't overlap with other legends.
-            ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
 
-        # 3. Only add standard titles/labels and call plt.show() if it is not an overlay
+        if is_standalone:
+            ax.set_xlabel('R [m]')
+            ax.set_ylabel('Z [m]')
+            ax.grid(True)
+            plt.title('PF Coils')
+            plt.tight_layout()
+            plt.show()
+
+        return ax
+        
+    def plot_diagnostics(self, ax=None, show_legend=True):
+        """Plots the vessel wall, limiters, flux loops, and Mirnov probes.
+        Args:
+            ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
+            show_legend (bool): Whether to draw the legend and text labels for each diagnostic.
+        Returns:
+            matplotlib.axes.Axes: The axes object containing the plot.
+        """
+        import matplotlib.pyplot as plt
+        import numpy as np
+
+        if ax is None:
+            fig, ax = plt.subplots(figsize=(6, 8))
+            is_standalone = True
+        else:
+            is_standalone = False
+
+        # Center point for circumferential label placement
+        center_r, center_z = 0.65, 0.00
+        probe_label_radius = 0.28
+        flux_label_radius = 0.32
+
+        # Plot Vessel
+        for ves in self.wall.vessel:
+            if len(ves.r) > 0 and len(ves.z) > 0:
+                ax.plot(ves.r, ves.z, 'k-', linewidth=2)
+
+        # Plot B-probes (Mirnov probes)
+        if self.magnetics.b_field_pol_probe:
+            R_bprobe = [probe.position.r for probe in self.magnetics.b_field_pol_probe]
+            Z_bprobe = [probe.position.z for probe in self.magnetics.b_field_pol_probe]
+            ax.plot(R_bprobe, Z_bprobe, 'bs', markersize=4, label='Mirnov probes')
+
+
+            # Add T (theta) and N (radial) direction arrows for the 3rd probe
+            probe3 = self.magnetics.b_field_pol_probe[2]
+            r3 = probe3.position.r
+            z3 = probe3.position.z
+
+            theta3 = np.arctan2(z3 - center_z, r3 - center_r)
+
+            # Unit vectors: N is radial (points away from center), T is tangential (theta direction)
+            n_hat = np.array([np.cos(theta3), np.sin(theta3)])
+            t_hat = np.array([-np.sin(theta3), np.cos(theta3)])
+
+            arrow_len = 0.06
+
+            ax.annotate(
+                '', xy=(r3 + arrow_len * n_hat[0], z3 + arrow_len * n_hat[1]),
+                xytext=(r3, z3),
+                arrowprops=dict(arrowstyle='->', color='blue', linewidth=1.5)
+            )
+            ax.text(
+                r3 + (arrow_len + 0.015) * n_hat[0],
+                z3 + (arrow_len + 0.015) * n_hat[1],
+                'N', fontsize=8, color='blue', fontweight='bold',
+                va='center', ha='center'
+            )
+
+            ax.annotate(
+                '', xy=(r3 + arrow_len * t_hat[0], z3 + arrow_len * t_hat[1]),
+                xytext=(r3, z3),
+                arrowprops=dict(arrowstyle='->', color='blue', linewidth=1.5)
+            )
+            ax.text(
+                r3 + (arrow_len + 0.015) * t_hat[0],
+                z3 + (arrow_len + 0.015) * t_hat[1],
+                'T', fontsize=8, color='blue', fontweight='bold',
+                va='center', ha='center'
+            )
+
+            if show_legend:
+                for probe in self.magnetics.b_field_pol_probe:
+                    r_p = probe.position.r
+                    z_p = probe.position.z
+
+                    theta = np.arctan2(z_p - center_z, r_p - center_r)
+                    r_label = center_r + probe_label_radius * np.cos(theta)
+                    z_label = center_z + probe_label_radius * np.sin(theta)
+
+                    ax.text(
+                        r_label,
+                        z_label,
+                        probe.identifier.upper()[:-1],
+                        fontsize=9,
+                        va='center',
+                        ha='center',
+                        color='blue',
+                        fontweight='bold'
+                    )
+
+        # Plot flux loops
+        if self.magnetics.flux_loop:
+            R_flux = []
+            Z_flux = []
+            for loop in self.magnetics.flux_loop:
+                if 'FL' in loop.identifier and len(loop.position) > 0:
+                    R_flux.append(loop.position[0].r)
+                    Z_flux.append(loop.position[0].z)
+            if R_flux:
+                ax.plot(R_flux, Z_flux, 'ro', markersize=4, label='Flux loops')
+
+            if show_legend:
+                for loop in self.magnetics.flux_loop:
+                    if 'FL' in loop.identifier and len(loop.position) > 0:
+                        r_f = loop.position[0].r
+                        z_f = loop.position[0].z
+
+                        theta = np.arctan2(z_f - center_z, r_f - center_r)
+                        r_label = center_r + flux_label_radius * np.cos(theta)
+                        z_label = center_z + flux_label_radius * np.sin(theta)
+
+                        ax.text(
+                            r_label,
+                            z_label,
+                            loop.identifier,
+                            fontsize=9,
+                            va='center',
+                            ha='center',
+                            color='red',
+                            fontweight='bold'
+                        )
+
+            # Plot HCN interferometer chords (hardcoded for now)
+        hcn_chords = [
+            {'identifier': 'HCN1', 'r1': 0.610, 'z1': 0.400, 'r2': 0.610, 'z2': -0.400},
+            {'identifier': 'HCN2', 'r1': 0.650, 'z1': 0.400, 'r2': 0.650, 'z2': -0.400},
+            {'identifier': 'HCN3', 'r1': 0.690, 'z1': 0.400, 'r2': 0.690, 'z2': -0.400},
+        ]
+
+        hcn_labeled = False
+        for chord in hcn_chords:
+            ax.plot(
+                [chord['r1'], chord['r2']],
+                [chord['z1'], chord['z2']],
+                color='green', linewidth=1.5, linestyle='--',
+                label='HCN interferometer' if not hcn_labeled else ''
+            )
+            hcn_labeled = True
+
+            if show_legend:
+                r_mid = (chord['r1'] + chord['r2']) / 2
+
+                ax.text(
+                    r_mid - 0.002,
+                    0.0,
+                    chord['identifier'],
+                    fontsize=9,
+                    va='bottom',
+                    ha='center',
+                    color='green',
+                    fontweight='bold',
+                    rotation=-45,
+                    backgroundcolor='white',
+                )
+
+        # Plot Limiters
+        plot_lim_flag = False
+        for lim in self.wall.limiter:
+            if len(lim.r) > 0 and len(lim.z) > 0:
+                ax.plot(
+                    lim.r, lim.z, 'grey', linewidth=1,
+                    label='limiter surface' if not plot_lim_flag else ''
+                )
+                plot_lim_flag = True
+
+        ax.set_aspect('equal')
+
         if is_standalone:
             ax.set_xlabel('R [m]')
             ax.set_ylabel('Z [m]')
@@ -489,7 +792,37 @@ class TT1Machine:
             plt.tight_layout()
             plt.show()
 
-        # 4. Return the axes so the calling script can continue to modify it
+        return ax
+    
+    def plot_geometry(self, ax=None, show_legend=True):
+        """Plots the vessel wall, limiters, PF coils, and magnetic sensors.
+        Args:
+            ax (matplotlib.axes.Axes, optional): The axes to draw on. If None, creates a new figure.
+            show_legend (bool): Whether to draw legends and text labels for all plotted elements.
+        Returns:
+            matplotlib.axes.Axes: The axes object containing the plot.
+        """
+        import matplotlib.pyplot as plt
+
+        if ax is None:
+            fig, ax = plt.subplots(figsize=(6, 8))
+            is_standalone = True
+        else:
+            is_standalone = False
+
+        self.plot_diagnostics(ax=ax, show_legend=show_legend)
+        self.plot_pf_coils(ax=ax, show_legend=show_legend)
+
+        ax.set_aspect('equal')
+
+        if is_standalone:
+            ax.set_xlabel('R [m]')
+            ax.set_ylabel('Z [m]')
+            ax.grid(True)
+            plt.title('Wall and Magnetic Sensors')
+            plt.tight_layout()
+            plt.show()
+
         return ax
 
     def get_discharge_time(self, discharge_current: float = 2000) -> tuple[float, float]:
@@ -726,35 +1059,10 @@ class TT1Machine:
 
 
 if __name__ == '__main__':
-    # Example usage:
-    # for shot_num in os.listdir('exp_data'):
+    from matplotlib import pyplot as plt
     for shot_num in [1641]:
-        # if ".txt" in shot_num: continue
-
         tt1 = TT1Machine(shot=shot_num, run=1003)
         tt1.load_discharge()
 
-        # tt1.print_coordinates()
-
-        tt1.print_coordinates()
-        tt1.plot_signals()
-        # time_to_interpolate = 0.35  # Replace with a time of interest
-        # interpolated_data = tt1.get_snapshot(time_to_interpolate)
-        
-        # print(f"Interpolated data at t={time_to_interpolate}s:")
-        # print("PF Currents:", interpolated_data['pf_currents'])
-        # print("Flux Loops:", interpolated_data['flux_loops'])
-        # # print("B-Probes:", interpolated_data['b_probes'])
-
-        # print(tt1.tf.time.value)
-        # print(tt1.tf.data.value)
-
-        # tt1.print_coordinates()
-
-        # snapshot = tt1.get_snapshot(time_point=243.6/1000.0)
-        # print(snapshot['It'])
-
-        # save_path = os.path.join(".","mulfunctionAnalysis0", str(shot_num))
-        # fig = tt1.plot_active_coils(show_plot=False)
-        # fig.savefig(os.path.join(save_path, "activeCoils"))
-        # plt.close()                
+        snapshot = tt1.get_snapshot(0.360)
+        print(snapshot['Te_spitzer'])

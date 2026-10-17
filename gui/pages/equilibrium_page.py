@@ -10,76 +10,8 @@ from PySide6.QtWidgets import (
 
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.ticker import ScalarFormatter
 
 from core.weight import calc_sigma_preshot
-
-def draw_contourf(ax, values, contour_label, solver):
- 
-    R, Z, field = values
- 
-    contourf = ax.contourf(
-        R,
-        Z,
-        field,
-        cmap="magma",
-        levels=20
-    )
- 
-    # -------------------------------------------------
-    # Magnetic axis marker
-    # -------------------------------------------------
- 
-    ax.plot(solver.R_axis, solver.Z_axis, marker='x', color='white', markersize=12)
- 
-    # -------------------------------------------------
-    # Limiters
-    # -------------------------------------------------
- 
-    for i, lim in enumerate(solver.tt1.wall.limiter):
-        if len(lim.r) > 0 and len(lim.z) > 0:
-            ax.plot(lim.r, lim.z, 'grey', linewidth=1, label=lim.name if i == 0 else "")
- 
-    # -------------------------------------------------
-    # Vessel
-    # -------------------------------------------------
- 
-    for i, ves in enumerate(solver.tt1.wall.vessel):
-        if len(ves.r) > 0 and len(ves.z) > 0:
-            ax.plot(ves.r, ves.z, '-', color='grey', linewidth=2, label=ves.name if i == 0 else "")
-
-    # LCFS
-    ax.contour(solver.grid.R, solver.grid.Z, solver.psi_total, levels=[solver.psi_edge], 
-            colors='white', linewidths=1, linestyles='--')
- 
-    ax.set_aspect("equal")
-    ax.tick_params(labelsize=8)
- 
-    cbar = ax.figure.colorbar(
-        contourf,
-        ax=ax,
-        fraction=0.046,
-        pad=0.04,
-    )
- 
-    cbar.set_label(contour_label, fontsize=8)
-    cbar.ax.tick_params(labelsize=7)
- 
-    # Scientific notation with a single multiplier at the top
-    formatter = ScalarFormatter(useMathText=False)
-    formatter.set_scientific(True)
-    formatter.set_powerlimits((0, 0))
- 
-    cbar.ax.yaxis.set_major_formatter(formatter)
- 
-    # Force plain "1e-3" instead of "×10⁻³"
-    cbar.ax.yaxis.get_offset_text().set_fontsize(7)
-
-
-    ax.set_xlim(solver.grid.R[0, 0], solver.grid.R[-1, 0])
-    ax.set_ylim(solver.grid.Z[0, 0], solver.grid.Z[0, -1])
-    return contourf
-
 
 class EquilibriumPage(QWidget):
 
@@ -379,13 +311,13 @@ class EquilibriumPage(QWidget):
             (self.current_canvas, self.current_figure,
              self.solver.J_phi_scaled, "Toroidal Current", r"J [A/m$^2$]"),
             (self.pressure_canvas, self.pressure_figure,
-             self.solver.plasma_pressure, "Pressure", "p [Pa]"),
+             self.solver.plasma_pressure * self.solver.plasma.eV_J, "Pressure", r"p [Pa]"),
             (self.psi_error_canvas, self.psi_error_figure,
-             self.solver.sigma_psi, "Flux Error", r"$\Delta\psi$"),
+             self.solver.sigma_psi, "Flux Error", r"$\sigma \psi$"),
             (self.current_error_canvas, self.current_error_figure,
-             self.solver.sigma_J, "Current Error", r"$\Delta J$"),
+             self.solver.sigma_J, "Current Error", r"$\sigma J$"),
             (self.pressure_error_canvas, self.pressure_error_figure,
-             self.solver.sigma_pressure, "Pressure Error", r"$\Delta p$"),
+             self.solver.sigma_pressure * self.solver.plasma.eV_J, "Pressure Error", r"$\sigma p$"),
         )
 
         for canvas, figure, values, _, contour_label in contour_plots:
@@ -395,7 +327,7 @@ class EquilibriumPage(QWidget):
             figure.clear()
             ax = figure.add_subplot(111)
 
-            draw_contourf(ax, (self.solver.grid.R, self.solver.grid.Z, values), contour_label, solver=self.solver)
+            self.solver.draw_contourf(ax=ax, value=values, contour_label=contour_label)
 
             canvas.draw_idle()
 

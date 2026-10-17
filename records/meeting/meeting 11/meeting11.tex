@@ -1,0 +1,101 @@
+\documentclass[11pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usetheme{default}
+\usepackage{amsmath}
+\usepackage{multicol}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\begin{document}
+	\author{Pititaras Attapon}
+	\title{EFIT meeting-11}
+	\date{September 22, 2026}
+	\begin{frame}[plain]
+		\maketitle
+	\end{frame}
+	
+	\begin{frame}
+		\tableofcontents
+	\end{frame}
+	
+	% ===== Displacement Validation =====
+	\section{Displacement \& Ip Validation}
+	
+	\begin{frame}{Displacement \& Ip Validation I}
+		Comparison of plasma's current centroid position calculated from
+		E-FIT, Toroidal Filament Model, and Optical Boundary Reconstruction
+		\begin{align*}
+			R_c = (\sum J_i \times R_i) / I_p &&
+			Z_c = (\sum J_i \times Z_i) / I_p
+		\end{align*}
+		
+		\centering
+		\includegraphics[height=0.65\textheight]{images/displacementValidation.png}
+	
+	\end{frame}
+	
+	\begin{frame}{Displacement \& Ip Validation II}
+		Initially, reconstruction of Ip gives high RMSE value for shot 1641. The error is addressed by accounting for the effect of HDF coils to the measurement of plasma current by the Rogowski coil.
+		
+		\begin{figure}[h]
+			\centering
+			\includegraphics[height=0.5\textheight]{images/hdfIp.png}
+		\end{figure}
+		
+		This effect suggest the effect of electrical current within HDF coils to the Mirnov probes and the Rogowski coil.
+		
+	\end{frame}
+	
+	% ===== Number Density Validation =====
+	\section{Number Density Validation}
+	
+	\begin{frame}{Number Density Validation I}
+		
+		\textbf{Instrumentation}
+	
+		\vspace{0.2cm}
+		
+		HCN laser measue the average number density on their respective line of sight:
+		\begin{equation*}
+			<n_e> = \frac{\int_{l_1}^{l_2} n_e \  dl}{L} = \frac{(1.7 \times 10^{19}) \text{HCN}}{5} \ \ m^{-3}.
+		\end{equation*}
+		
+		There exist a leak voltage of HCN measurent; the value is approximately $3 \times 10^{18} \ m^{-3}$.
+		
+		\begin{figure}[h]
+			\includegraphics[height=0.5\textheight]{images/hcnLeakVoltage.png}
+		\end{figure}
+	\end{frame}
+	
+	\begin{frame}{Number Density Validation II}
+		\vspace{0.2cm}
+		
+		$n_e$ is calculated from pressure reconstructed by EFIT:
+		
+		$n=P/T$, assuming that, $n_e \approx \frac{2}{3}n.$
+		
+		\vspace{0.5cm}
+		
+		Plasma temperature is a requirement to determine the value of number density. This quantity is approximated from the spitzer temperature $<T_e>$:
+		
+		\begin{equation*}
+			T = 3<Te>(1-\tilde{\psi}); \ T_e = \big(\frac{10^{-4}R\ln\Lambda}{a^2} \frac{I_p}{V_{loop}}\big)^{2/3}
+		\end{equation*}
+		
+		\begin{figure}[h]
+			\centering
+			\includegraphics[height=0.4\textheight]{images/profiles.png}
+		\end{figure}
+	\end{frame}
+	
+	\begin{frame}{Number Density Validation III}
+		\textbf{Comparison of line $<n_e>$ with standard mean error}
+		\begin{figure}[h]
+			\includegraphics[height=0.7\textheight]{images/hcnValidation.png}
+		\end{figure}
+	\end{frame}
+
+\end{document}

@@ -5,11 +5,13 @@ import os
 import warnings
 import pickle
 
+import h5py
 from scipy import interpolate as interp
 from scipy.integrate import quad
 from matplotlib.path import Path
 from typing import Callable
 from freeqdsk import geqdsk
+from matplotlib.ticker import ScalarFormatter
 
 from data_io.tt1_data_handling import TT1Machine
 from core.green_matrix import GreenMatrixGenerator
@@ -88,7 +90,7 @@ class EFIT:
 
 
         ### instantiate required classes for calculation ###
-        self.plasma = PlasmaModel()
+        self.plasma = PlasmaModel(self.grid)
         self.gm = GreenMatrixGenerator()
         self.newton_solver = NewtonExtremum(
             psi=np.zeros((self.grid.nr, self.grid.nz)),
@@ -114,7 +116,7 @@ class EFIT:
         self.lim_inner_surface_r, self.lim_inner_surface_z = self.tt1.get_inner_limiter_surface(R_center = self.R_center_vessel, Z_center=self.Z_center_vessel)
 
         # calculates or read existing green matrix
-        self.G_plasma_matrix = self.plasma.get_plasma_response(self.grid, self.gm)
+        self.G_plasma_matrix = self.plasma.get_plasma_response(self.gm)
 
         ### Derived parametes ###
         self.flux_pos =  self._extract_flux_loop_pos(self.flux_loop_indices)
@@ -175,13 +177,40 @@ class EFIT:
         # flux edge
         self.psi_edge: float = None
 
-    def set_sigma(self,sigma):
+        # diagnostic names
+        self.diagnostic_names = (
+            [self.tt1.magnetics.flux_loop[i].identifier.upper() for i in range(5)]
+            + [self.tt1.magnetics.b_field_pol_probe[i].identifier.upper() for i in range(12)]
+            + [self.tt1.magnetics.b_field_tor_probe[i].identifier.upper() for i in range(12)]
+            + ["Ip"]
+        )
+
+        # index of nearest R grid for HCN line of sight
+        hcn_r = [h.position1.r for h in self.tt1.interferometer.hcns]
+        self.i_hcn = [np.abs(self.grid.r_1d - r).argmin() for r in hcn_r]
+
+        # --- fraction conversion for HCN validation ---
+
+        # fraction assumption to convert Te to T
+        self.Te_T = 1.374
+        # fraction assumption to convert n to ne
+        self.ne_n = 1.783
+
+    def set_sigma(self,sigma, print_weights=False):
         (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
 
         self.noise_flux = lambda exp_flux: sigma_flux
         self.noise_tangent = lambda exp_bprobe: sigma_tangent
-        self.noise_normal = lambda exp_bprobe: sigma_normal * np.inf
-        self.noise_Ip = lambda exp_Ip: sigma_Ip * np.inf
+        self.noise_normal = lambda exp_bprobe: sigma_normal
+        self.noise_Ip = lambda exp_Ip: sigma_Ip
+
+        self.weights = 1/np.concatenate(
+            (self.noise_flux(0), self.noise_tangent(0), self.noise_normal(0), [self.noise_Ip(0)])
+        )
+
+        if print_weights:
+            for diagnostic, weight in zip(self.diagnostic_names, self.weights):
+                print(f"{diagnostic}: weight = {weight:.6e}")
 
     # BUG: this checking function is incomplete for other variables beside snapshot
     def _check_existance(self, param):
@@ -476,7 +505,32 @@ class EFIT:
         self.psi_edge = np.min(psi_at_limiter)  
         return self.psi_edge
 
+    def cal_J_centroid(self):
+        """
+        Calculate the centroid location of current density
+        """
 
+        ip = np.sum(self.J_phi_scaled)
+        R_cen = np.sum(self.J_phi_scaled * self.grid.R) / ip
+        Z_cen = np.sum(self.J_phi_scaled * self.grid.Z) / ip
+
+        return R_cen, Z_cen
+
+    def cal_J_centroid_sigma(self):
+        J = self.J_phi_scaled
+        sigma_J = self.sigma_J
+
+        ip = np.sum(J)
+
+        # Current centroids
+        R_c = np.sum(J * self.grid.R) / ip
+        Z_c = np.sum(J * self.grid.Z) / ip
+
+        sigma_r = np.sqrt(np.sum(((self.grid.R - R_c) * sigma_J)**2)) / ip
+        sigma_z = np.sqrt(np.sum(((self.grid.Z - Z_c) * sigma_J)**2)) / ip
+
+        return sigma_r, sigma_z
+    
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
         self._check_existance(self.snapshot)
@@ -506,7 +560,7 @@ class EFIT:
             if key not in history_dict: history_dict[key] = [value]
             else: history_dict[key].append(value)
         
-        psi_plasma = self.plasma.calc_plasma_flux(self.grid, self.J_phi_scaled_init, self.G_plasma_matrix)
+        psi_plasma = self.plasma.calc_plasma_flux(self.J_phi_scaled_init, self.G_plasma_matrix)
 
         # superposition the vacuum flux and plasma flux
         self.psi_i_plasma = psi_plasma
@@ -520,7 +574,7 @@ class EFIT:
             # using weighted SVD
 
             params = self.plasma.optimize_parameters(
-                self.grid, psi_total_n, 
+                psi_total_n, 
                 # --- experimental values ---
                 exp_Ip, exp_flux, exp_tangent, exp_normal,
                 self.vac_loops, self.vac_tangent, self.vac_normal,
@@ -542,7 +596,7 @@ class EFIT:
                 self.grid.R, psi_total_n, params
             )
 
-            psi_plasma_new = self.plasma.calc_plasma_flux(self.grid, J_phi_new, self.G_plasma_matrix)
+            psi_plasma_new = self.plasma.calc_plasma_flux(J_phi_new, self.G_plasma_matrix)
             psi_i_plasma_new = psi_plasma_new
             
             delta_psi_ = np.linalg.norm(psi_i_plasma_new - self.psi_i_plasma)
@@ -561,16 +615,19 @@ class EFIT:
             # (use total flux -- plasma self-field + coil field -- so the located axis
             # reflects the actual equilibrium position, not just where the current was seeded)
             macro_quant = self.plasma.get_macroscopic_parameters(
-                self.grid, psi_i_plasma_new + self.psi_coils, psi_edge
+                psi_i_plasma_new + self.psi_coils, psi_edge
             )
 
             # calculate change in norm of psi from last iteration    
 
             # store in history
+            self.J_Rc, self.J_Zc = self.cal_J_centroid()
             params = {
                 "psi_axis": psi_axis,
                 "R_center": macro_quant["R_axis"], "Z_center": macro_quant["Z_axis"],
                 "a_minor": macro_quant["a_minor"],
+                "J_R_center": self.J_Rc,
+                "J_Z_center": self.J_Zc,
                 "delta_psi": delta_psi_,
                 "residual": res,
                 **{f'opt_alpha{i+1}': params[f'alpha{i+1}'] for i in range(self.plasma.num_pressure_basis)},
@@ -655,33 +712,69 @@ class EFIT:
         )
         return displacement < 0.20 # minor radius of TT1 TODO: prevent hard code
 
-    def series_reconstruction(self, time_step=2e-3, save_GEQDSK=False):
+    def export_hdf5(self, filename):
+        with h5py.File(filename, 'a') as f:
+            shot = f.require_group(f'shots/{self.tt1.shot}')
+
+            data = {
+                **self.plasma_disp,
+                **self.opt_signal,
+                **self.plasma_signal,
+                **self.n_line_signal,
+            }
+
+            for name, values in data.items():
+                if name in shot: del shot[name]
+                shot.create_dataset(name, data=np.asarray(values))
+
+    def series_reconstruction(
+            self, 
+            t1=None, t2=None,
+            time_step=2e-3,
+            save_GEQDSK=False,
+            save_hdf5=None,
+            ):
         #TODO: keep only linAlgError == False
         # calculate discharge time and end
-        self.t1, self.t2 = self.tt1.get_discharge_time()
-        time_series = np.arange(self.t1,self.t2,time_step)
+
+        if t1 == None or t2 == None:
+            self.t1, self.t2 = self.tt1.get_discharge_time()
+            time_series = np.arange(self.t1,self.t2,time_step)
+
+        else:
+            self.t1 = t1
+            self.t2 = t2
+            time_series = np.arange(self.t1,self.t2, time_step)
 
         # plasma displacement result
-        disp_quantity = (
+        disp_quantity = [
             'R_axis', 'Z_axis', 'a_minor',
             'R_err', 'Z_err',
+            'J_Rc', 'J_Zc',
+            'J_Rc_err', 'J_Zc_err',
             'beta',
-        )
+        ]
 
-        signal_names = (
+        signal_names = [
             *(f"flux_loops{i+1}" for i in range(5)),
             *(f"GBP{i+1}T" for i in range(12)),
             *(f"GBP{i+1}N" for i in range(12)),
             "Ip",
-        )
+        ]
+
+        n_line_names = [
+            *(f'n{i+1}_line' for i in range(len(self.i_hcn))),
+            *(f'n{i+1}_line_SEM' for i in range(len(self.i_hcn)))
+            ]
 
         plasma_disp = np.empty((len(time_series), len(disp_quantity)))
         opt_signal = np.empty((len(time_series), len(signal_names)))
         plasma_signal = np.empty_like(opt_signal)
+        n_line_signal = np.empty((len(time_series), len(self.i_hcn)*2))
 
         # reconstruction time loop
         prev_R, prev_Z = 0.65, 0.0
-        for i, t in enumerate(tqdm(time_series)):
+        for i, t in enumerate(tqdm(time_series, desc=f'shot: {self.tt1.shot}')):
             self.update_params(new_time=t)
 
             if not self.axis_in_vessel(prev_R, prev_Z):
@@ -697,16 +790,21 @@ class EFIT:
 
             if self.delta_psi_record[-1] > self.tolerance:
                 print(f'Unconverged solution at {t=} s. Reinitializing!')
-                self.J_phi_scaled_int = self.initialize_scaled_J(prev_R, prev_Z)
+                self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
 
             prev_R, prev_Z = self.R_axis, self.Z_axis
 
             # Record results
 
-            plasma_disp[i] = [self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, self.beta]
+            plasma_disp[i] = [
+                self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, 
+                self.J_Rc, self.J_Zc, self.J_Rc_err, self.J_Zc_err,
+                self.beta
+            ]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
-
+            n_line_signal[i] = np.concatenate((self.n_line, self.n_line_SEM))
+            
             self.J_phi_scaled_init = self.J_phi_scaled
 
         # convert signal to dict
@@ -716,8 +814,18 @@ class EFIT:
             return d
 
         self.plasma_disp = cvt_dict_helper(disp_quantity, plasma_disp)
-        self.opt_signal = cvt_dict_helper(signal_names, opt_signal)
-        self.plasma_signal = cvt_dict_helper(signal_names, plasma_signal)
+        self.opt_signal = cvt_dict_helper(
+            [key +'_opt' for key in signal_names], 
+            opt_signal
+            )
+        self.plasma_signal = cvt_dict_helper(
+            [key + '_plasma' for key in signal_names], 
+            plasma_signal
+            )
+        self.n_line_signal = cvt_dict_helper(n_line_names, n_line_signal)
+
+        if save_hdf5:
+            self.export_hdf5(filename=os.path.join('hdf5',f'{self.tt1.shot}.h5'))
 
         return
 
@@ -778,7 +886,7 @@ class EFIT:
 
         def _cal_psi_error(cov_u, H_u):
             cov_psi = self.plasma.calc_psi_cov(
-                self.G_plasma_matrix, self.grid, H_u, cov_u
+                self.G_plasma_matrix, H_u, cov_u
             )
 
             sigma_psi = np.sqrt(np.diag(cov_psi)).reshape(self.grid.nr, self.grid.nz)
@@ -798,20 +906,21 @@ class EFIT:
 
         self.R_axis, self.Z_axis, self.a_minor = _cal_axis()
 
-        self.plasma_pressure = self.plasma.calc_plasma_pressure(self.grid)
+        self.plasma_pressure = self.plasma.calc_plasma_pressure()
 
         self.beta = self.plasma.calc_beta_poloidal(
-            self.plasma_pressure, self.grid,
+            self.plasma_pressure,
             self.snapshot['Ip'][0], self.a_minor
             )
 
         # --- record uncertainties of quantities
         try:
             cov_u = self.plasma.calc_coeff_cov(self.plasma.U)
-            H_u = self.plasma.calc_coeff_jacobian(self.grid)
+            self.cov_u = cov_u
+            H_u = self.plasma.calc_coeff_jacobian()
             self.sigma_psi = _cal_psi_error(cov_u, H_u)
             self.sigma_J = _cal_J_error(cov_u, H_u)
-            self.sigma_pressure = self.plasma.calc_pressure_error(self.grid, cov_u)
+            self.sigma_pressure = self.plasma.calc_pressure_error(cov_u)
 
             self.R_err, self.Z_err = self.newton_solver.location_error(self.sigma_psi)
 
@@ -823,12 +932,83 @@ class EFIT:
             self.sigma_psi = np.full((self.grid.nr, self.grid.nz), np.inf)
             self.sigma_J = self.sigma_psi.copy()
             self.sigma_pressure = self.sigma_psi.copy()
+            self.cov_u = None
             self.R_err, self.Z_err = np.inf, np.inf
 
             self.linAlGError = True
 
+        self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
+
+        # --- record data at hcn channels ---
+        self.density_profile = self.cal_density_profile()
+        self.n_line = self.cal_line_integrated(self.density_profile)
+        self.n_line_SEM = self.cal_n_line_SEM()
+
         return
-            
+
+    def cal_line_integrated(self, profile: np.ndarray):
+        'calculate lin integrated quantities from profile using line of sight of HCNS'
+
+        line_values = profile[self.i_hcn, :]
+        line_integrated = np.trapezoid(line_values, dx=self.grid.dz, axis=1)
+
+        return line_integrated
+
+    def cal_sigma_density(self): 
+        #TODO: this can be added to _record_quantites but not yet necessary
+        return np.divide(
+            self.sigma_pressure, self.T_profile, 
+            out=np.zeros_like(self.grid.R),
+            where=(self.T_profile > 0)
+            )
+
+    def cal_n_line_SEM(self):
+        #TODO: put 5 as len_los in hcn
+        if self.cov_u is None:
+            return np.full(len(self.i_hcn), np.inf)
+
+        # Density at every grid point is a linear function of the same fitted
+        # coefficients U (n = P(U)/T_profile, T_profile fixed), so points along
+        # one line of sight are NOT independent -- they all move together as U
+        # moves. Summing per-pixel variances (as if independent) ignores that
+        # shared dependence. Instead, build the row d(n_line)/dU directly --
+        # same construction as the pressure Jacobian, divided by T_profile and
+        # summed along each chord -- and propagate cov_u through THAT, which
+        # captures the full point-to-point covariance automatically.
+        H_p = self.plasma.calc_pressure_jacobian().reshape(self.grid.nr, self.grid.nz, -1)
+        H_p_los = H_p[self.i_hcn, :, :]                  # (n_channels, nz, num_basis)
+        T_los = self.T_profile[self.i_hcn, :]              # (n_channels, nz)
+
+        H_n_los = np.divide(
+            H_p_los, T_los[..., np.newaxis],
+            out=np.zeros_like(H_p_los),
+            where=T_los[..., np.newaxis] > 0
+        )
+
+        row = H_n_los.sum(axis=1)                          # d(sum_z n_z)/dU, per channel
+
+        var_n_line = np.einsum('ki,ij,kj->k', row, self.cov_u, row)
+
+        return self.grid.dz / 5 * np.sqrt(var_n_line)
+    
+    def cal_T_profile(self, psi_n):
+        # T(psi_n), peaking at the axis (psi_n = 1) and vanishing at the edge
+        # (psi_n = 0), matching this codebase's psi_n convention.
+        Te_spitzer = self.snapshot["Te_spitzer"]
+
+        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
+        self.T_profile = np.where(inside_plasma, self.Te_T * 2 * Te_spitzer * psi_n, 0.0)
+
+        return self.T_profile
+
+    def cal_density_profile(self):
+        T_profile = self.cal_T_profile(self.psi_n)
+        n = np.divide(
+            self.plasma_pressure, T_profile,
+            out=np.zeros_like(self.plasma_pressure),
+            where=T_profile > 0
+        )
+        return n * self.ne_n**-1           
     def step_reconstruction(
         self,
         time,
@@ -977,6 +1157,73 @@ class EFIT:
                 )
         
         return
+
+    ### Plotting functions ###
+    def draw_contourf(self, value, contour_label='', ax=None): 
+
+        if ax == None: _, ax = plt.subplots(1,1,figsize=(8,6))
+    
+        contourf = ax.contourf(
+            self.grid.R,
+            self.grid.Z,
+            value,
+            cmap="magma",
+            levels=20
+        )
+    
+        # -------------------------------------------------
+        # Magnetic axis marker
+        # -------------------------------------------------
+    
+        ax.plot(self.R_axis, self.Z_axis, marker='x', color='white', markersize=12)
+    
+        # -------------------------------------------------
+        # Limiters
+        # -------------------------------------------------
+    
+        for i, lim in enumerate(self.tt1.wall.limiter):
+            if len(lim.r) > 0 and len(lim.z) > 0:
+                ax.plot(lim.r, lim.z, 'grey', linewidth=1, label=lim.name if i == 0 else "")
+    
+        # -------------------------------------------------
+        # Vessel
+        # -------------------------------------------------
+    
+        for i, ves in enumerate(self.tt1.wall.vessel):
+            if len(ves.r) > 0 and len(ves.z) > 0:
+                ax.plot(ves.r, ves.z, '-', color='grey', linewidth=2, label=ves.name if i == 0 else "")
+
+        # LCFS
+        ax.contour(self.grid.R, self.grid.Z, self.psi_total, levels=[self.psi_edge], 
+                colors='white', linewidths=1, linestyles='--')
+    
+        ax.set_aspect("equal")
+        ax.tick_params(labelsize=8)
+    
+        cbar = ax.figure.colorbar(
+            contourf,
+            ax=ax,
+            fraction=0.046,
+            pad=0.04,
+        )
+    
+        cbar.set_label(contour_label, fontsize=8)
+        cbar.ax.tick_params(labelsize=7)
+    
+        # Scientific notation with a single multiplier at the top
+        formatter = ScalarFormatter(useMathText=False)
+        formatter.set_scientific(True)
+        formatter.set_powerlimits((0, 0))
+    
+        cbar.ax.yaxis.set_major_formatter(formatter)
+    
+        # Force plain "1e-3" instead of "×10⁻³"
+        cbar.ax.yaxis.get_offset_text().set_fontsize(7)
+
+
+        ax.set_xlim(self.grid.R[0, 0], self.grid.R[-1, 0])
+        ax.set_ylim(self.grid.Z[0, 0], self.grid.Z[0, -1])
+        return ax
 
 
 if __name__ == "__main__":

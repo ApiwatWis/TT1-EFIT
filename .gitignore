@@ -5,6 +5,7 @@ TT1-EFIT.code-workspace
 __pycache__/
 config/
 core/computed_green/G_coils_matrix/*
+!core/computed_green/G_coils_matrix/.gitkeep
 .venv/
 *.aux
 *.log

@@ -20,13 +20,12 @@ import numpy as np
 
 num_diagnostics = 30 # 5 flux loops + 12 GBPT + 1 IP
 
-def _sim_signal(solver:EFIT):
-
-    flux_loop_sim = solver._cal_vacuum_flux_at_loop()
+def _sim_signal(solver: EFIT):
+    # solver psi = -psi_pf/2pi, so negate to compare with the measured flux loops
+    flux_loop_sim = -solver._cal_vacuum_flux_at_loop()
     tangent_sim = solver._cal_vac_b(projection='GBPT')
     normal_sim = solver._cal_vac_b(projection='GBPN')
-    Ip_sim = np.array([0.0]) # pre-discharge should have no Ip
-
+    Ip_sim = np.array([0.0])
     return np.concatenate((flux_loop_sim, tangent_sim, normal_sim, Ip_sim))
 
 def _load_signal(solver:EFIT):
@@ -95,10 +94,6 @@ def _plot_sim_vs_exp(time_series, sim, exp_data, save_dir=None):
     for name, labels, col_slice, (nrows, ncols) in groups:
         sim_group = sim[:, col_slice].copy()
         exp_group = exp_data[:, col_slice]
-
-        # Calculated flux-loop signal has opposite sign
-        if name == 'flux':
-            sim_group *= -1
 
         fig, axs = plt.subplots(
             nrows, ncols,
