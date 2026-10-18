@@ -819,7 +819,9 @@ class EFIT:
         self.n_line_signal = cvt_dict_helper(n_line_names, n_line_signal)
 
         if save_hdf5:
-            self.export_hdf5(filename=os.path.join('hdf5',f'{self.tt1.shot}.h5'))
+            hdf5_dir = os.path.join('results', 'shots', str(self.tt1.shot), 'hdf5')
+            os.makedirs(hdf5_dir, exist_ok=True)
+            self.export_hdf5(filename=os.path.join(hdf5_dir, f'{self.tt1.shot}.h5'))
 
         return
 
@@ -1130,8 +1132,10 @@ class EFIT:
             zlim=self.lim_inner_surface_z,             # Limiter Z coordinates
         )
 
+        geqdsk_dir = os.path.join('results', 'shots', str(self.tt1.shot), 'geqdsk')
+        os.makedirs(geqdsk_dir, exist_ok=True)
         filename = os.path.join(
-            'GEQDSK',
+            geqdsk_dir,
             f'GEQDSK_{self.tt1.shot}_{self._current_time:.5f}'
         )
 
