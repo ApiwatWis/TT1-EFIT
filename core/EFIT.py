@@ -145,7 +145,7 @@ class EFIT:
                 self.G_coils_matrix = pickle.load(f)
         else:
             print(f'{G_coils_path} does not exist. Start computing...')
-            self.G_coils_matrix = self._cal_G_coils_matrix()
+            self.G_coils_matrix = self._cal_G_pf_grid()
             with open(G_coils_path, "wb") as f:
                 pickle.dump(self.G_coils_matrix, f)
             
@@ -235,8 +235,8 @@ class EFIT:
         if new_time is not None and self._current_time != new_time:
             self._current_time = new_time
             self.snapshot = self.load_snapshot(new_time)
-            self.psi_coils = self.cal_vacuum_flux_on_grid()
-            self.vac_loops = self._cal_vacuum_flux_at_loop()
+            self.psi_coils = self.cal_psi_pf_grid()
+            self.vac_loops = self.cal_psi_pf_loops()
             self.vac_tangent = self._cal_vac_b(projection='GBPT')
             self.vac_normal = self._cal_vac_b(projection='GBPN')
 
@@ -258,7 +258,7 @@ class EFIT:
         return self._pf_geometry
 
     ### Flux loops ###
-    def _cal_G_coils_matrix(self):
+    def _cal_G_pf_grid(self):
         """
         Green matrix to psi on computational grid caused by magnetic coils
         """
@@ -279,11 +279,11 @@ class EFIT:
         print("PF Coils Response Matrix Precomputation Complete!")
         return self.G_coils_matrix
 
-    def cal_vacuum_flux_on_grid(self):
+    def cal_psi_pf_grid(self):
         """
         Calculate contribution from the machine's coils to the poloidal flux (psi)
         """
-        if self.G_coils_matrix is None: self.G_coils_matrix = self._cal_G_coils_matrix()
+        if self.G_coils_matrix is None: self.G_coils_matrix = self._cal_G_pf_grid()
 
         num_pf_coils = len(self.tt1.pf_active.coil)
         currents_array = np.array(self.snapshot['pf_currents'][:num_pf_coils])
@@ -292,7 +292,7 @@ class EFIT:
         
         return self.psi_coils
 
-    def _cal_vacuum_flux_at_loop(self):
+    def cal_psi_pf_loops(self):
         r"""
         Calculate the flux loop measurements (:math:`\Psi_{\mathrm{pf}}`) caused by the vacuum signal.
 
@@ -337,7 +337,7 @@ class EFIT:
 
         return self.vac_loops
 
-    def _cal_G_flux(self):
+    def _cal_G_plasma_loops(self):
         r"""
         Calculate the Green's function matrix for flux loop measurements due to the
         plasma current.
@@ -518,9 +518,9 @@ class EFIT:
     def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
 
         # --- prepare parameters ---
-        if self.psi_coils is None: self.psi_coils = self.cal_vacuum_flux_on_grid()
-        if self.vac_loops is None: self.vac_loops = self._cal_vacuum_flux_at_loop()
-        if self.G_flux is None: self.G_flux = self._cal_G_flux()
+        if self.psi_coils is None: self.psi_coils = self.cal_psi_pf_grid()
+        if self.vac_loops is None: self.vac_loops = self.cal_psi_pf_loops()
+        if self.G_flux is None: self.G_flux = self._cal_G_plasma_loops()
         if self.G_bprobe is None: self.G_bprobe = self._cal_G_bprobe()
         if self.vac_tangent is None: self.vac_tangent = self._cal_vac_b(projection='GBPT')
         if self.vac_normal is None: self.vac_normal = self._cal_vac_b(projection='GBPN')
