@@ -365,10 +365,15 @@ class EFIT:
         """
 
         self.G_flux = np.zeros((len(self.flux_pos), self.grid.nr, self.grid.nz))
+        
+        R_s = np.asarray(self.grid.r_1d, dtype=float)[:, None]
+        z_s = np.asarray(self.grid.z_1d, dtype=float)[None, :]
+
         for k, (R_d, z_d) in enumerate(self.flux_pos):
-            for i_grid in range(self.grid.nr):
-                for j_grid in range(self.grid.nz):
-                    self.G_flux[k, i_grid, j_grid] = self.gm.psi_green(self.grid.r_1d[i_grid], self.grid.z_1d[j_grid], R_d, z_d) * (2*np.pi)
+            self.G_flux[k] = 2 * np.pi * self.gm.psi_green(
+                R_s, z_s,
+                R_d, z_d
+            )
             
         return self.G_flux
 
