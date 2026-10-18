@@ -13,7 +13,10 @@ from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
     QDialogButtonBox,
+    QProgressDialog,
+    QApplication,
 )
+from PySide6.QtCore import Qt
 from pathlib import Path
 import shutil
 
@@ -134,16 +137,69 @@ class MainWindow(QMainWindow):
                 str(e)
             )
 
+    def project_root(self):
+        return Path(__file__).resolve().parents[1]
+
+    def show_busy(self, text):
+        """Show a non-closable 'busy' popup and let it paint before
+        the (blocking) solver call starts."""
+
+        dialog = QProgressDialog(text, None, 0, 0, self)
+        dialog.setWindowTitle(text.rstrip("."))
+        dialog.setWindowModality(Qt.WindowModal)
+        dialog.setCancelButton(None)
+        dialog.setMinimumDuration(0)
+        dialog.setWindowFlag(Qt.WindowCloseButtonHint, False)
+        dialog.show()
+        QApplication.processEvents()
+
+        return dialog
+
     def export_reconstruction(self):
         """Dispatch export to the currently active page."""
 
+        if self.solver is None:
+            QMessageBox.warning(
+                self,
+                "Nothing to Export",
+                "Please load a reconstruction first."
+            )
+            return
+
         current_page = self.stack.currentWidget()
+        shot_dir = self.project_root() / "results" / "shots" / self.shot_edit.text().strip()
 
-        if current_page is self.equilibrium_page:
-            self.equilibrium_page.export()
+        try:
+            if current_page is self.equilibrium_page:
+                self.equilibrium_page.export()
 
-        elif current_page is self.time_series_page:
-            self.time_series_page.export()
+                message = f"GEQDSK exported successfully.\n\nSaved to:\n{shot_dir / 'geqdsk'}"
+
+            else:
+                busy = self.show_busy("Exporting...")
+                try:
+                    self.time_series_page.export(
+                        self.time_step_edit.text()
+                    )
+                finally:
+                    busy.close()
+
+                message = (
+                    "HDF5 exported successfully.\n\n"
+                    f"Saved to:\n{shot_dir / 'hdf5'}"
+                )
+
+                if self.time_series_page.save_contour_checkbox.isChecked():
+                    message += (
+                        "\n\nGEQDSK files saved to:\n"
+                        f"{shot_dir / 'geqdsk'}"
+                    )
+
+        except Exception as e:
+            QMessageBox.critical(self, "Export Failed", str(e))
+            return
+
+        QMessageBox.information(self, "Export Complete", message)
 
     def build_ui(self):
 
@@ -337,10 +393,14 @@ class MainWindow(QMainWindow):
         else:
             # Time series runs the full discharge reconstruction
             # immediately, using the toolbar's Time step value
-            self.time_series_page.set_solver(
-                self.solver,
-                self.time_step_edit.text()
-            )
+            busy = self.show_busy("Loading...")
+            try:
+                self.time_series_page.set_solver(
+                    self.solver,
+                    self.time_step_edit.text()
+                )
+            finally:
+                busy.close()
 
     # =====================================================
     # TOP TOOLBAR
@@ -577,12 +637,39 @@ class MainWindow(QMainWindow):
             }
 
 
+            #loadButton:hover {
+                background: #3a3a3a;
+                border: 1px solid #3a3a3a;
+            }
+
+            #loadButton:pressed {
+                background: #000000;
+                border: 1px solid #000000;
+                padding-top: 11px;
+                padding-bottom: 7px;
+            }
+
+
             /* ---------------------------------------------
-               Export button
+               Import / Export buttons
                --------------------------------------------- */
 
             #exportButton {
                 min-width: 0px;
+            }
+
+            #importButton:hover,
+            #exportButton:hover {
+                background: #f2f2f2;
+                border: 1px solid #aaaaaa;
+            }
+
+            #importButton:pressed,
+            #exportButton:pressed {
+                background: #dcdcdc;
+                border: 1px solid #888888;
+                padding-top: 11px;
+                padding-bottom: 7px;
             }
 
 
