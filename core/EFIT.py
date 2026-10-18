@@ -241,6 +241,21 @@ class EFIT:
             self.vac_normal = self._cal_vac_b(projection='GBPN')
 
         return
+    
+    def _get_pf_geometry(self):
+        """
+        Cached PF coil geometry: list of (elem_r, elem_z, turns) per coil.
+        """
+        if getattr(self, "_pf_geometry", None) is None:
+            self._pf_geometry = [
+                (
+                    np.array([e.r for e in coil.element], dtype=float),
+                    np.array([e.z for e in coil.element], dtype=float),
+                    float(coil.turns),
+                )
+                for coil in self.tt1.pf_active.coil
+            ]
+        return self._pf_geometry
 
     ### Flux loops ###
     def _cal_G_coils_matrix(self):
