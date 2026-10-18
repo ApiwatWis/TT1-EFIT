@@ -30,38 +30,37 @@ class GreenMatrixGenerator:
         """
         return (4 * R_s * R_d) / ((R_s + R_d)**2 + (z_d - z_s)**2)
 
-    def psi_green(self, R_s: float, z_s: float, R_d: float, z_d: float) -> float:
+    def psi_green(self, R_s, z_s, R_d, z_d):
         """
-        Calculates the Green's function for Poloidal Magnetic Flux (Psi).
-        Used for Flux Loop simulated signals.
-        
-        Returns:
-            G_psi (float): Flux per Ampere (Weber/A).
+        Green's function for poloidal flux (Wb/A), broadcast over array inputs.
+        Scalars in -> scalar out; arrays in -> array out (numpy broadcasting rules).
         """
-        # Avoid singularity (self-inductance is handled differently in full codes)
-        if np.isclose(R_s, R_d) and np.isclose(z_s, z_d):
-            return 0.0
-
-        # On the central geometric axis, poloidal flux is exactly zero
-        if np.isclose(R_d, 0.0):
-            return 0.0
-
-        k2 = self._calc_k_squared(R_s, z_s, R_d, z_d)
+        R_s, z_s, R_d, z_d = np.broadcast_arrays(
+            *(np.asarray(a, dtype=float) for a in (R_s, z_s, R_d, z_d))
+        )
+ 
+        # Singular cases: source coincident with detector, or detector on the axis
+        singular = (np.isclose(R_s, R_d) & np.isclose(z_s, z_d)) | np.isclose(R_d, 0.0)
+ 
+        # Dummy k2 at singular points so ellipk/ellipe and the 1/k stay finite
+        k2 = np.where(singular, 0.5, self._calc_k_squared(R_s, z_s, R_d, z_d))
         k = np.sqrt(k2)
-        
         K = ellipk(k2)
         E = ellipe(k2)
+ 
+        term1 = (2.0 - k2) * K - 2.0 * E
+        factor = self.mu0 * np.sqrt(R_s * R_d) / k / (2.0 * np.pi)
+        G = -factor * term1
+ 
+        G = np.where(singular, 0.0, G)
         
-        term1 = ((2 - k2) * K) - (2 * E)
-        factor = (self.mu0 * np.sqrt(R_s * R_d)) / k  / (2*np.pi) # multiply by mu0 to retrieve solution of G-S
-        
-        return factor * term1 * -1
+        return G[()]   # 0-d array -> Python/numpy scalar; arrays pass through unchanged 
 
     def b_field_green(self, R_s: float, z_s: float, R_d: float, z_d: float):
         """
-        Calculates the Green's function for Magnetic Field components.
-        Used for B-Probe (Mirnov coil) simulated signals.
-
+        Green's function for the magnetic field components, broadcast over array inputs.
+        Scalars in -> scalars out; arrays in -> arrays out (numpy broadcasting rules).
+ 
         Note:
         $R_s$ (Major Radius): If you take a tape measure 
         from the exact center pole of the tokamak and walk horizontally outward 
@@ -73,132 +72,44 @@ class GreenMatrixGenerator:
         
         Returns:
             (G_Br, G_Bz) (tuple): Radial and Vertical fields per Ampere (Tesla/A).
+            NaN where the detector lies exactly on the source ring.
         """
-        # Avoid singularity exactly on the wire
-        if np.isclose(R_s, R_d) and np.isclose(z_s, z_d):
-            return np.nan, np.nan
-            
-        # Handle field exactly on the central axis (R_d = 0)
-        # B_r is 0 by symmetry, B_z reduces to standard loop formula
-        if np.isclose(R_d, 0.0):
-            Bz_on_axis = (self.mu0 * R_s**2) / (2 * (R_s**2 + (z_d - z_s)**2)**(1.5))
-            return 0.0, Bz_on_axis
-
+        R_s, z_s, R_d, z_d = np.broadcast_arrays(
+            *(np.asarray(a, dtype=float) for a in (R_s, z_s, R_d, z_d))
+        )
+ 
+        # Singularity exactly on the wire; field on the central axis (R_d = 0)
+        singular = np.isclose(R_s, R_d) & np.isclose(z_s, z_d)
+        axis = np.isclose(R_d, 0.0) & ~singular
+        special = singular | axis
+ 
         z_diff = z_d - z_s
-        alpha2 = (R_s - R_d)**2 + z_diff**2
-        beta2  = (R_s + R_d)**2 + z_diff**2
-        k2 = self._calc_k_squared(R_s, z_s, R_d, z_d)
-        
+ 
+        # Safe substitutes at special points so no division by zero / invalid ellip args
+        alpha2 = np.where(special, 1.0, (R_s - R_d)**2 + z_diff**2)
+        beta2 = np.where(singular, 1.0, (R_s + R_d)**2 + z_diff**2)
+        R_d_safe = np.where(special, 1.0, R_d)
+        k2 = np.where(special, 0.5, 4 * R_s * R_d / beta2)
+ 
         K = ellipk(k2)
         E = ellipe(k2)
-
+ 
         const = self.mu0 / (2 * np.pi * np.sqrt(beta2))
-        
+ 
         # Vertical Field (Bz)
-        term_bz = K + E * (R_s**2 - R_d**2 - z_diff**2) / alpha2
-        Gb_z = const * term_bz
-
+        Gb_z = const * (K + E * (R_s**2 - R_d**2 - z_diff**2) / alpha2)
+ 
         # Radial Field (Br)
-        term_br = -K + E * (R_s**2 + R_d**2 + z_diff**2) / alpha2
-        Gb_r = const * (z_diff / R_d) * term_br
+        Gb_r = const * (z_diff / R_d_safe) * (-K + E * (R_s**2 + R_d**2 + z_diff**2) / alpha2)
+ 
+        # On axis: B_r = 0 by symmetry, B_z reduces to the standard loop formula
+        axis_den = np.where(axis, R_s**2 + z_diff**2, 1.0)
+        Gb_z_axis = self.mu0 * R_s**2 / (2 * axis_den**1.5)
+        Gb_r = np.where(axis, 0.0, Gb_r)
+        Gb_z = np.where(axis, Gb_z_axis, Gb_z)
+ 
+        Gb_r = np.where(singular, np.nan, Gb_r)
+        Gb_z = np.where(singular, np.nan, Gb_z)
+ 
+        return Gb_r[()], Gb_z[()]
 
-        return Gb_r, Gb_z
-
-
-# TODO: implement vectorized functions listed below
-
-def b_field_green(R_s, z_s, R_d, z_d):
-    mu_0 = 4 * np.pi * 1e-7
-
-    singular = np.isclose(R_s, R_d) & np.isclose(z_s, z_d)
-    axis = np.isclose(R_d, 0.0) & ~singular
-
-    z_diff = z_d - z_s
-
-    alpha2 = (R_s - R_d)**2 + z_diff**2
-    beta2  = (R_s + R_d)**2 + z_diff**2
-
-    k2 = 4 * R_s * R_d / beta2
-
-    K = ellipk(k2)
-    E = ellipe(k2)
-
-    const = mu_0 / (2 * np.pi * np.sqrt(beta2))
-
-    Gb_z = const * (
-        K + E * (R_s**2 - R_d**2 - z_diff**2) / alpha2
-    )
-
-    Gb_r = const * (z_diff / R_d) * (
-        -K + E * (R_s**2 + R_d**2 + z_diff**2) / alpha2
-    )
-
-    # axis correction
-    Gb_r = np.where(axis, 0.0, Gb_r)
-
-    Gb_z = np.where(
-        axis,
-        mu_0 * R_s**2 /
-        (2 * (R_s**2 + z_diff**2)**1.5),
-        Gb_z
-    )
-
-    # singularity correction
-    Gb_r = np.where(singular, np.nan, Gb_r)
-    Gb_z = np.where(singular, np.nan, Gb_z)
-
-    return Gb_r, Gb_z
-
-def green_matrix(R_d, Z_d, grid):
-    mu0 = 4*np.pi*1e-7
-    
-    R, Z = grid.R, grid.Z
-    
-    k2 = 4*R*R_d/((R + R_d)**2 + (Z - Z_d)**2)
-    # Avoid numerical issues at k2=1
-    k2 = np.clip(k2)
-    k = np.sqrt(k2)
-    
-    term1 = mu0 * np.sqrt(R*R_d)/k
-    term2 = (2-k2)*ellipk(k2) - 2*ellipe(k2)
-    
-    G_matrix = term1 * term2
-    return G_matrix
-
-
-def gen_plasma_response(grid: EquilibriumGrid, gm: GreenMatrixGenerator):
-    """
-    Generate plasma response matrix of given grid and save as .npy file
-    """
-    filename = f'tt1_plasma_response_{grid.nr}x{grid.nz}.npy'
-
-    G_matrix = np.zeros((grid.nr, grid.nz, grid.nr, grid.nz))
-    for i_s in tqdm(range(grid.nr), desc = "Calculating G_matrix: "):
-        for j_s in range(grid.nz):
-            R_s = grid.r_1d[i_s]
-            z_s = grid.z_1d[j_s]
-            for i_d in range(grid.nr):
-                for j_d in range(grid.nz):
-                    R_d = grid.r_1d[i_d]
-                    z_d = grid.z_1d[j_d]
-                    G_matrix[i_s, j_s, i_d, j_d] = gm.psi_green(R_s, z_s, R_d, z_d)
-    
-    print(f'saving matrix to {filename}')
-    np.save(filename, G_matrix)
-    return G_matrix
-
-if __name__ == '__main__':
-    # Quick sanity check
-    # gm = GreenMatrixGenerator()
-    # br, bz = gm.b_field_green(R_s=0.5, z_s=0.0, R_d=0.0, z_d=0.0)
-    # print(f"Sanity Check - B-field at center of a 0.5m ring: Bz = {bz:.2e} T/A (Expected: 1.26e-06)")
-    
-    grid = EquilibriumGrid(
-        r_min=0.4, r_max=0.9, nr=64,
-        z_min=-0.2, z_max=0.2, nz=64
-    )
-    grid.print_specs()
-
-    gm = GreenMatrixGenerator()
-
-    gen_plasma_response(grid, gm)

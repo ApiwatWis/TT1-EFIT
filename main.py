@@ -7,7 +7,7 @@ from core.weight import calc_sigma_preshot
 
 warnings.filterwarnings('ignore')
 
-shot_lst = [1641, 4048]
+shot_lst = [1641]
 run_lst = [1003] * len(shot_lst)
 
 for shot_num, run_num in zip(shot_lst, run_lst):
@@ -16,7 +16,7 @@ for shot_num, run_num in zip(shot_lst, run_lst):
 
     sigma = calc_sigma_preshot(solver)[0]
     sigma = [i for i in sigma]
-    sigma[-2] *= 1000.0 # scale weights of all GBPN
+    sigma[-2] *= 100.0 # scale weights of all GBPN
     sigma[-1] *= np.inf # scale weight of Ip
     solver.set_sigma(sigma, print_weights=True)
 

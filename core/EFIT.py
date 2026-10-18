@@ -34,11 +34,8 @@ class EFIT:
         """    
         r_dist = np.sqrt((R-R_center)**2 + (Z-Z_center)**2)
 
-        # calculate current density
-        if r_dist < a_minor_guess:
-            return 1.0 - (r_dist / a_minor_guess)**2
-        
-        return 0.0
+        # calculate current density (parabolic inside a_minor_guess, zero outside)
+        return np.where(r_dist < a_minor_guess, 1.0 - (r_dist / a_minor_guess)**2, 0.0)
 
     def _extract_flux_loop_pos(self, flux_loop_indices: list[int] | slice):
         flux_loop_pos = [
@@ -46,7 +43,7 @@ class EFIT:
             for loop in np.array(self.tt1.magnetics.flux_loop)[self.flux_loop_indices]
             ]
         
-        return flux_loop_pos
+        return np.asarray(flux_loop_pos, dtype=float)
 
     def _extract_bprobe_pos(self, probe_indices: list[int] | slice):
         bprobe_pos = []
@@ -56,7 +53,7 @@ class EFIT:
             theta_rad = probe.position.angle_pol
             bprobe_pos.append((probe.position.r, probe.position.z, theta_rad))
         
-        return bprobe_pos
+        return np.asarray(bprobe_pos, dtype=float)
 
     def __init__(
         self, 
@@ -145,7 +142,7 @@ class EFIT:
                 self.G_coils_matrix = pickle.load(f)
         else:
             print(f'{G_coils_path} does not exist. Start computing...')
-            self.G_coils_matrix = self._cal_G_coils_matrix()
+            self.G_coils_matrix = self._cal_G_pf_grid()
             with open(G_coils_path, "wb") as f:
                 pickle.dump(self.G_coils_matrix, f)
             
@@ -212,24 +209,6 @@ class EFIT:
             for diagnostic, weight in zip(self.diagnostic_names, self.weights):
                 print(f"{diagnostic}: weight = {weight:.6e}")
 
-    # BUG: this checking function is incomplete for other variables beside snapshot
-    def _check_existance(self, param):
-        """
-        helper function to check existence of derived parameters before calculation
-        :param param: name of parameter to check
-        """
-
-        if param is not None: return
-
-        # dictionary linking parameters to function to execute
-        name_function_dict: dict = {
-            self.snapshot: self.load_snapshot.__name__,
-            self.G_coils_matrix: self._cal_G_coils_matrix.__name__,
-        }
-        raise ValueError(
-            f"Undefined parameters! Execute '{name_function_dict[param]}' first!"
-        )
-
     def load_snapshot(self, time:float) -> None:
         """
         load experimental data at time 't' into snapshot 
@@ -245,9 +224,6 @@ class EFIT:
     def update_params(
         self, 
         new_time=None, 
-        new_flux_loop_indices=None, 
-        new_probe_indices=None,
-        new_current_density=None
         ):
         """
         Update all required parameters before Equilibrium reconstructions
@@ -256,68 +232,55 @@ class EFIT:
         if new_time is not None and self._current_time != new_time:
             self._current_time = new_time
             self.snapshot = self.load_snapshot(new_time)
-            self.psi_coils = self.cal_vacuum_flux_on_grid()
-            self.vac_loops = self._cal_vacuum_flux_at_loop()
-            self.vac_tangent = self._cal_vac_b(projection='GBPT')
-            self.vac_normal = self._cal_vac_b(projection='GBPN')
-
-        # TODO: Remove
-        if new_current_density is not None and new_current_density != self.default_plasma_current_density_profile:
-            self.plasma_current_density_profile = new_current_density
-            self.J_phi_scaled = self.initialize_scaled_J()
-        
-        if new_flux_loop_indices is not None and new_flux_loop_indices != self.flux_loop_indices:
-            self.flux_loop_indices = new_flux_loop_indices
-            self.flux_pos = self._extract_flux_loop_pos(self.flux_loop_indices)
-            self.vac_loops = self._cal_vacuum_flux_at_loop()
-            self.G_flux = self._cal_G_flux()
-        
-        if new_probe_indices is not None and new_probe_indices != self.probe_indices:
-            self.probe_indices = new_probe_indices
-            self.bprobe_pos = self._extract_bprobe_pos(self.probe_indices)
-            self.G_bprobe = self._cal_G_bprobe()
-            self.vac_tangent = self._cal_vac_b()
+            self.psi_coils = self.cal_psi_pf_grid()
+            self.vac_loops = self.cal_psi_pf_loops()
+            self.vac_tangent = self._cal_b_pf_bprobe(projection='GBPT')
+            self.vac_normal = self._cal_b_pf_bprobe(projection='GBPN')
 
         return
+    
+    def _get_pf_geometry(self):
+        """
+        Cached PF coil geometry: list of (elem_r, elem_z, turns) per coil.
+        """
+        if getattr(self, "_pf_geometry", None) is None:
+            self._pf_geometry = [
+                (
+                    np.array([e.r for e in coil.element], dtype=float),
+                    np.array([e.z for e in coil.element], dtype=float),
+                    float(coil.turns),
+                )
+                for coil in self.tt1.pf_active.coil
+            ]
+        return self._pf_geometry
 
     ### Flux loops ###
-    def _cal_G_coils_matrix(self):
+    def _cal_G_pf_grid(self):
         """
-        Green matrix to calculate the coils contribution to psi
+        Green matrix to psi on computational grid caused by magnetic coils
         """
-        #TODO: vectorization
         # --- Pre-compute PF Coils Green's Matrix ---
-        num_pf_coils = len(self.tt1.pf_active.coil)
-        self.G_coils_matrix = np.zeros((num_pf_coils, self.grid.nr, self.grid.nz))
-
-        for pf_i, coil in enumerate(
-                tqdm(self.tt1.pf_active.coil, desc="Precomputing PF Coils Response Matrix")
+        geometry = self._get_pf_geometry()
+        self.G_coils_matrix = np.zeros((len(geometry), self.grid.nr, self.grid.nz))
+ 
+        R_d = np.asarray(self.grid.r_1d, dtype=float)[None, :, None]
+        z_d = np.asarray(self.grid.z_1d, dtype=float)[None, None, :]
+ 
+        for pf_i, (elem_r, elem_z, turns) in enumerate(
+                tqdm(geometry, desc="Precomputing PF Coils Response Matrix")
         ):
-            turns = coil.turns
-            for elem in coil.element:
-                R_s = elem.r
-                z_s = elem.z
-                
-                # Calculate the geometric response for this element across the whole grid
-                for i in range(self.grid.nr):
-                    for j in range(self.grid.nz):
-                        R_d = self.grid.r_1d[i]
-                        z_d = self.grid.z_1d[j]
-                        
-                        g_psi = self.gm.psi_green(R_s, z_s, R_d, z_d)
-                        self.G_coils_matrix[pf_i, i, j] += g_psi * turns 
-        
+            # (n_elem, nr, nz) in one broadcast call, then sum over the coil's elements
+            g_psi = self.gm.psi_green(elem_r[:, None, None], elem_z[:, None, None], R_d, z_d)
+            self.G_coils_matrix[pf_i] = g_psi.sum(axis=0) * turns
+ 
         print("PF Coils Response Matrix Precomputation Complete!")
         return self.G_coils_matrix
 
-
-    def cal_vacuum_flux_on_grid(self):
+    def cal_psi_pf_grid(self):
         """
         Calculate contribution from the machine's coils to the poloidal flux (psi)
         """
-        # Ensure that all required derived parameters exist
-        self._check_existance(self.snapshot)
-        if self.G_coils_matrix is None: self.G_coils_matrix = self._cal_G_coils_matrix()
+        if self.G_coils_matrix is None: self.G_coils_matrix = self._cal_G_pf_grid()
 
         num_pf_coils = len(self.tt1.pf_active.coil)
         currents_array = np.array(self.snapshot['pf_currents'][:num_pf_coils])
@@ -326,7 +289,7 @@ class EFIT:
         
         return self.psi_coils
 
-    def _cal_vacuum_flux_at_loop(self):
+    def cal_psi_pf_loops(self):
         r"""
         Calculate the flux loop measurements (:math:`\Psi_{\mathrm{pf}}`) caused by the vacuum signal.
 
@@ -346,20 +309,32 @@ class EFIT:
             The factor :math:`2\pi` converts the flux from a per-radian quantity to the
             total flux over a full revolution.
         """
-        # Ensure that all required derived parameters exist
-        self._check_existance(self.snapshot)
 
-        self.vac_loops = np.zeros(len(np.array(self.tt1.magnetics.flux_loop)[self.flux_loop_indices]))
-        for k, (R_d, z_d) in enumerate(self.flux_pos):
-            for pf_i, coil in enumerate(self.tt1.pf_active.coil):
-                I_s = self.snapshot['pf_currents'][pf_i]
-                turns = coil.turns
-                for elem in coil.element:
-                    self.vac_loops[k] += self.gm.psi_green(elem.r, elem.z, R_d, z_d) * I_s * turns * (2*np.pi)
-        
+        def _cal_vac_loop_matrix():
+            'Green function of flux loops * turns * 2pi'
+            geometry = self._get_pf_geometry()
+            R_d, z_d = self.flux_pos[:,0], self.flux_pos[:,1]
+
+            M = np.zeros((len(self.flux_pos), len(geometry)))
+            for pf_i, (elem_r, elem_z, turns) in enumerate(geometry):
+                g_psi = self.gm.psi_green(elem_r[None, :], elem_z[None, :], R_d[:,None], z_d[:,None])
+
+                M[:, pf_i] = g_psi.sum(axis=1) * turns * 2 * np.pi
+            return M
+
+        if not hasattr(self, '_vac_loop_matrix'):
+            self._vac_loop_matrix = _cal_vac_loop_matrix()
+
+        num_pf_coils = len(self.tt1.pf_active.coil)
+        currents_array = np.asarray(
+            self.snapshot['pf_currents'][:num_pf_coils], dtype=float
+        )
+
+        self.vac_loops = self._vac_loop_matrix @ currents_array
+
         return self.vac_loops
 
-    def _cal_G_flux(self):
+    def _cal_G_plasma_loops(self):
         r"""
         Calculate the Green's function matrix for flux loop measurements due to the
         plasma current.
@@ -387,54 +362,95 @@ class EFIT:
         """
 
         self.G_flux = np.zeros((len(self.flux_pos), self.grid.nr, self.grid.nz))
+        
+        R_s = np.asarray(self.grid.r_1d, dtype=float)[:, None]
+        z_s = np.asarray(self.grid.z_1d, dtype=float)[None, :]
+
         for k, (R_d, z_d) in enumerate(self.flux_pos):
-            for i_grid in range(self.grid.nr):
-                for j_grid in range(self.grid.nz):
-                    self.G_flux[k, i_grid, j_grid] = self.gm.psi_green(self.grid.r_1d[i_grid], self.grid.z_1d[j_grid], R_d, z_d) * (2*np.pi)
+            self.G_flux[k] = 2 * np.pi * self.gm.psi_green(
+                R_s, z_s,
+                R_d, z_d
+            )
             
         return self.G_flux
 
     ### Magnetic probes ###
 
-    def _cal_vac_b(self, projection):
+    def _cal_b_pf_bprobe(self, projection):
         """
-        Calculate vacuum magnetic field at each magnetic probes
+        Calculate vacuum magnetic field at each magnetic probes caused by magnetic coils
         """
-        if projection.upper() == 'GBPT':
+
+        # function to calculate G matrix of b probe projection * turns
+        def _cal_vac_b(projection_function):
+            geometry = self._get_pf_geometry()
+
+            R_d = self.bprobe_pos[:,0]
+            z_d = self.bprobe_pos[:,1]
+            theta = self.bprobe_pos[:,2]
+
+            M = np.zeros((len(self.bprobe_pos), len(geometry)))
+            for pf_i, (elem_r, elem_z, turns) in enumerate(geometry):
+                g_br, g_bz = self.gm.b_field_green(
+                    elem_r[None, :], elem_z[None, :], 
+                    R_d[:, None], z_d[:, None]
+                    )
+
+                b_proj = projection_function(g_br, g_bz, theta[:, None])
+                M[:, pf_i] = b_proj.sum(axis=1) * turns
+
+            return M
+
+        # region assign projection of function
+        projection = projection.upper()
+        if projection == 'GBPT':
             projection_function = self.plasma._tangent_projection
             calibration_coeff = self._calibration_tangent
 
-        elif projection.upper() == 'GBPN':
+        elif projection == 'GBPN':
             projection_function = self.plasma._normal_projection
             calibration_coeff = self._calibration_normal
 
         else: raise ValueError('Unknown projection: Choose GBPT or GBPN')
 
-        vac_signal = np.zeros(len(self.bprobe_pos))
-        for k, (R_d, z_d, theta) in enumerate(self.bprobe_pos):
-            for pf_i, coil in enumerate(self.tt1.pf_active.coil):
-                I_s = self.snapshot['pf_currents'][pf_i]
-                turns = coil.turns
-                for elem in coil.element:
-                    g_br, g_bz = self.gm.b_field_green(elem.r, elem.z, R_d, z_d)
-                    b_proj = projection_function(g_br, g_bz, theta)
-                    vac_signal[k] += b_proj * I_s * turns
-        
-        # add effects of toroidal field coil
-        vac_signal += calibration_coeff[self.probe_indices] * self.snapshot["It"]
+        # endregion
+
+        # calculate vacuum signal
+        if not hasattr(self, '_vac_bprobe_matrices'):
+            self._vac_bprobe_matrices = {}
+
+        if projection not in self._vac_bprobe_matrices:
+            self._vac_bprobe_matrices[projection] = _cal_vac_b(projection_function)
+
+        num_pf_coils = len(self.tt1.pf_active.coil)
+        currents_array = np.asarray(self.snapshot['pf_currents'][:num_pf_coils], dtype=float)
+
+        vac_signal = self._vac_bprobe_matrices[projection] @ currents_array
+
+        # add effect of toroidal field coil
+        vac_signal += calibration_coeff[self.probe_indices] * self.snapshot['It']
 
         return vac_signal
     
-    def _cal_G_bprobe(self):
+    def _cal_G_plasma_bprobe(self):
         """
-        Calculate Green matrix of specified magnetic probes
+        Calculate Green matrix of specified magnetic probes with plasma on computational grid
+        as current source
         """
-        self.G_bprobe = np.zeros((len(self.bprobe_pos), self.grid.nr, self.grid.nz,2))
-        for k, (R_d, z_d, _) in enumerate(self.bprobe_pos):
-            for i_grid in range(self.grid.nr):
-                for j_grid in range(self.grid.nz):
-                    g_br, g_bz = self.gm.b_field_green(self.grid.r_1d[i_grid], self.grid.z_1d[j_grid], R_d, z_d)
-                    self.G_bprobe[k, i_grid, j_grid, :] = [g_br, g_bz]
+        self.G_bprobe = np.zeros((len(self.bprobe_pos), self.grid.nr, self.grid.nz, 2))
+
+        R_s = np.asarray(self.grid.r_1d, dtype=float)[:, None]
+        z_s = np.asarray(self.grid.z_1d, dtype=float)[None, :]
+
+        for k, (R_d, z_d, *_) in enumerate(self.bprobe_pos):
+            g_br, g_bz = self.gm.b_field_green(
+                R_s, z_s,
+                R_d, z_d
+            )
+
+            self.G_bprobe[k, ..., 0] = g_br
+            self.G_bprobe[k, ..., 1] = g_bz
+
         return self.G_bprobe
 
     ### Plasma density profile J ###
@@ -442,38 +458,17 @@ class EFIT:
         """
         Initialize plasma current density profile on the computational grid using experimental data and defined profile_funciton
         """
-        #TODO: vectorize function to omit nested looping necessity
-
-        # create empty grid to store result
-        J_phi_initial = np.zeros(shape = (self.grid.nr, self.grid.nz))
-
-        # calculate current density profile at each grid
-        for i in range(self.grid.nr):
-            for j in range(self.grid.nz):
-                R = self.grid.r_1d[i]
-                Z = self.grid.z_1d[j]
-
-                # assign current if inside plasma minor radius
-                J_phi_initial[i,j] = self.plasma_current_density_profile(R=R, Z=Z, R_center=R_center, Z_center=Z_center)
+        # calculate current density profile on the whole grid at once
+        # (plasma_current_density_profile must accept 2-D arrays R, Z)
+        J_phi_initial = self.plasma_current_density_profile(
+            R=self.grid.R, Z=self.grid.Z, R_center=R_center, Z_center=Z_center
+        )
 
         # scale current density according to measured plasma current from Rogowski coil
         measured_Ip = self.snapshot["Ip"][0]
         self.J_phi_scaled = self.plasma.scale_current_to_measured_Ip(J_phi_initial, self.grid.dr, self.grid.dz, measured_Ip)
         self.J_phi_scaled_init = self.J_phi_scaled
         return self.J_phi_scaled
-
-    def vectorized_J(self, R_center, Z_center, a_minor, grid):
-        # TODO: replace current initialize_scaled_J
-        """
-        Vectorized J calculation
-        """
-        J_phi = np.zeros(shape=(grid.nr, grid.nz))
-
-        r_dist = np.sqrt((grid.R - R_center)**2 + (grid.Z - Z_center)**2)
-        interior_mask = r_dist < a_minor
-
-        J_phi[interior_mask] = 1.0 * (1.0-(r_dist[interior_mask] / a_minor)**2)
-        return J_phi
 
     def _cal_loss(self):
         return np.sum((self.plasma.b_weighted - self.plasma.A_weighted @ self.plasma.U)**2)
@@ -533,15 +528,14 @@ class EFIT:
     
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
-        self._check_existance(self.snapshot)
-        
+
         # --- prepare parameters ---
-        if self.psi_coils is None: self.psi_coils = self.cal_vacuum_flux_on_grid()
-        if self.vac_loops is None: self.vac_loops = self._cal_vacuum_flux_at_loop()
-        if self.G_flux is None: self.G_flux = self._cal_G_flux()
-        if self.G_bprobe is None: self.G_bprobe = self._cal_G_bprobe()
-        if self.vac_tangent is None: self.vac_tangent = self._cal_vac_b(projection='GBPT')
-        if self.vac_normal is None: self.vac_normal = self._cal_vac_b(projection='GBPN')
+        if self.psi_coils is None: self.psi_coils = self.cal_psi_pf_grid()
+        if self.vac_loops is None: self.vac_loops = self.cal_psi_pf_loops()
+        if self.G_flux is None: self.G_flux = self._cal_G_plasma_loops()
+        if self.G_bprobe is None: self.G_bprobe = self._cal_G_plasma_bprobe()
+        if self.vac_tangent is None: self.vac_tangent = self._cal_b_pf_bprobe(projection='GBPT')
+        if self.vac_normal is None: self.vac_normal = self._cal_b_pf_bprobe(projection='GBPN')
 
         if self.J_phi_scaled_init is None:
             self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
@@ -885,17 +879,10 @@ class EFIT:
 
 
         def _cal_psi_error(cov_u, H_u):
-            cov_psi = self.plasma.calc_psi_cov(
-                self.G_plasma_matrix, H_u, cov_u
-            )
-
-            sigma_psi = np.sqrt(np.diag(cov_psi)).reshape(self.grid.nr, self.grid.nz)
-            return sigma_psi
+            return self.plasma.calc_psi_sigma(self.G_plasma_matrix, H_u, cov_u)
 
         def _cal_J_error(cov_u, H_u):
-            cov_J = H_u @ cov_u @ H_u.T
-            sigma_J = np.sqrt(np.diag(cov_J)).reshape(self.grid.nr, self.grid.nz)
-            return sigma_J
+            return self.plasma.calc_J_sigma(H_u, cov_u)
 
         # endregion
 

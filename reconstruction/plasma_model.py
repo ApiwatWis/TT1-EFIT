@@ -1,5 +1,5 @@
 import os
-from tqdm import tqdm
+import time
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.integrate import quad
@@ -128,21 +128,21 @@ class PlasmaModel:
             
         else:
             print(f"File {filename} not found. Calculating from scratch...")
-            # Run your existing nested loop to calculate G_matrix
-            G_matrix = np.zeros((grid.nr, grid.nz, grid.nr, grid.nz))
-            for i_s in tqdm(range(grid.nr), desc = "Calculating G_matrix: "):
-                for j_s in range(grid.nz):
-                    R_s = grid.r_1d[i_s]
-                    z_s = grid.z_1d[j_s]
-                    for i_d in range(grid.nr):
-                        for j_d in range(grid.nz):
-                            R_d = grid.r_1d[i_d]
-                            z_d = grid.z_1d[j_d]
-                            G_matrix[i_s, j_s, i_d, j_d] = gm.psi_green(R_s, z_s, R_d, z_d)
-            
+            r = np.asarray(grid.r_1d, dtype=float)
+            z = np.asarray(grid.z_1d, dtype=float)
+
+            # one broadcast call over (source r, source z, detector r, detector z)
+            t0 = time.perf_counter()
+            print("Calculating G_matrix...", end=" ", flush=True)
+            G_matrix = gm.psi_green(
+                r[:, None, None, None], z[None, :, None, None],    # source (i_s, j_s)
+                r[None, None, :, None], z[None, None, None, :],    # detector (i_d, j_d)
+            )                                                      # -> (nr, nz, nr, nz)
+            print(f"done in {time.perf_counter() - t0:.1f} s")
+
             print(f"Saving matrix to {filename}...")
             np.save(filename, G_matrix)
-            return G_matrix  
+            return G_matrix
         
     def calc_plasma_flux(self, J_phi: np.ndarray, G_matrix: np.ndarray) -> np.ndarray:
         """
@@ -584,6 +584,44 @@ class PlasmaModel:
         cov_psi = area**2 * G @ cov_J @ G.T
 
         return cov_psi
+
+    def calc_psi_sigma(self, G_plasma, H_u, cov_u):
+        """
+        Standard deviation of the reconstructed flux at every grid point.
+
+        Equivalent to sqrt(diag(calc_psi_cov(G_plasma, H_u, cov_u))), but never forms
+        the (N, N) covariance matrices: with N = nr*nz,
+
+            diag(area^2 * G H_u cov_u H_u^T G^T) = area^2 * rowsum((G H_u cov_u) * (G H_u))
+
+        which costs O(N^2 P) instead of O(N^3).
+
+        Parameters
+        ----------
+        G_plasma : (nr, nz, nr, nz) or (N, N) Green matrix
+        H_u      : (N, P) Jacobian of J with respect to fitted coefficients
+        cov_u    : (P, P) covariance of fitted coefficients
+
+        Returns
+        -------
+        sigma_psi : (nr, nz)
+        """
+        N = self.grid.nr * self.grid.nz
+        area = self.grid.dr * self.grid.dz
+
+        GH = G_plasma.reshape(N, N) @ H_u                       # (N, P)
+        var_psi = area**2 * np.einsum('ip,pq,iq->i', GH, cov_u, GH)
+
+        return np.sqrt(np.maximum(var_psi, 0.0)).reshape(self.grid.nr, self.grid.nz)
+
+    def calc_J_sigma(self, H_u, cov_u):
+        """
+        Standard deviation of the current density at every grid point:
+        sqrt(diag(H_u cov_u H_u^T)) without forming the (N, N) matrix. Shape (nr, nz).
+        """
+        var_J = np.einsum('ip,pq,iq->i', H_u, cov_u, H_u)
+
+        return np.sqrt(np.maximum(var_J, 0.0)).reshape(self.grid.nr, self.grid.nz)
 
     def get_macroscopic_parameters(self, psi_total, psi_edge, vessel_mask=None):
         """
