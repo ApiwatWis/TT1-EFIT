@@ -903,17 +903,10 @@ class EFIT:
 
 
         def _cal_psi_error(cov_u, H_u):
-            cov_psi = self.plasma.calc_psi_cov(
-                self.G_plasma_matrix, H_u, cov_u
-            )
-
-            sigma_psi = np.sqrt(np.diag(cov_psi)).reshape(self.grid.nr, self.grid.nz)
-            return sigma_psi
+            return self.plasma.calc_psi_sigma(self.G_plasma_matrix, H_u, cov_u)
 
         def _cal_J_error(cov_u, H_u):
-            cov_J = H_u @ cov_u @ H_u.T
-            sigma_J = np.sqrt(np.diag(cov_J)).reshape(self.grid.nr, self.grid.nz)
-            return sigma_J
+            return self.plasma.calc_J_sigma(H_u, cov_u)
 
         # endregion
 

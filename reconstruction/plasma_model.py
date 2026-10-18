@@ -585,6 +585,44 @@ class PlasmaModel:
 
         return cov_psi
 
+    def calc_psi_sigma(self, G_plasma, H_u, cov_u):
+        """
+        Standard deviation of the reconstructed flux at every grid point.
+
+        Equivalent to sqrt(diag(calc_psi_cov(G_plasma, H_u, cov_u))), but never forms
+        the (N, N) covariance matrices: with N = nr*nz,
+
+            diag(area^2 * G H_u cov_u H_u^T G^T) = area^2 * rowsum((G H_u cov_u) * (G H_u))
+
+        which costs O(N^2 P) instead of O(N^3).
+
+        Parameters
+        ----------
+        G_plasma : (nr, nz, nr, nz) or (N, N) Green matrix
+        H_u      : (N, P) Jacobian of J with respect to fitted coefficients
+        cov_u    : (P, P) covariance of fitted coefficients
+
+        Returns
+        -------
+        sigma_psi : (nr, nz)
+        """
+        N = self.grid.nr * self.grid.nz
+        area = self.grid.dr * self.grid.dz
+
+        GH = G_plasma.reshape(N, N) @ H_u                       # (N, P)
+        var_psi = area**2 * np.einsum('ip,pq,iq->i', GH, cov_u, GH)
+
+        return np.sqrt(np.maximum(var_psi, 0.0)).reshape(self.grid.nr, self.grid.nz)
+
+    def calc_J_sigma(self, H_u, cov_u):
+        """
+        Standard deviation of the current density at every grid point:
+        sqrt(diag(H_u cov_u H_u^T)) without forming the (N, N) matrix. Shape (nr, nz).
+        """
+        var_J = np.einsum('ip,pq,iq->i', H_u, cov_u, H_u)
+
+        return np.sqrt(np.maximum(var_J, 0.0)).reshape(self.grid.nr, self.grid.nz)
+
     def get_macroscopic_parameters(self, psi_total, psi_edge, vessel_mask=None):
         """
         Computes the macroscopic plasma parameters from the solved Grad-Shafranov equilibrium.
