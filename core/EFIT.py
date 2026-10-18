@@ -381,30 +381,57 @@ class EFIT:
 
     def _cal_b_pf_bprobe(self, projection):
         """
-        Calculate vacuum magnetic field at each magnetic probes
+        Calculate vacuum magnetic field at each magnetic probes caused by magnetic coils
         """
-        if projection.upper() == 'GBPT':
+
+        # function to calculate G matrix of b probe projection * turns
+        def _cal_vac_b(projection_function):
+            geometry = self._get_pf_geometry()
+
+            R_d = self.bprobe_pos[:,0]
+            z_d = self.bprobe_pos[:,1]
+            theta = self.bprobe_pos[:,2]
+
+            M = np.zeros((len(self.bprobe_pos), len(geometry)))
+            for pf_i, (elem_r, elem_z, turns) in enumerate(geometry):
+                g_br, g_bz = self.gm.b_field_green(
+                    elem_r[None, :], elem_z[None, :], 
+                    R_d[:, None], z_d[:, None]
+                    )
+
+                b_proj = projection_function(g_br, g_bz, theta[:, None])
+                M[:, pf_i] = b_proj.sum(axis=1) * turns
+
+            return M
+
+        # region assign projection of function
+        projection = projection.upper()
+        if projection == 'GBPT':
             projection_function = self.plasma._tangent_projection
             calibration_coeff = self._calibration_tangent
 
-        elif projection.upper() == 'GBPN':
+        elif projection == 'GBPN':
             projection_function = self.plasma._normal_projection
             calibration_coeff = self._calibration_normal
 
         else: raise ValueError('Unknown projection: Choose GBPT or GBPN')
 
-        vac_signal = np.zeros(len(self.bprobe_pos))
-        for k, (R_d, z_d, theta) in enumerate(self.bprobe_pos):
-            for pf_i, coil in enumerate(self.tt1.pf_active.coil):
-                I_s = self.snapshot['pf_currents'][pf_i]
-                turns = coil.turns
-                for elem in coil.element:
-                    g_br, g_bz = self.gm.b_field_green(elem.r, elem.z, R_d, z_d)
-                    b_proj = projection_function(g_br, g_bz, theta)
-                    vac_signal[k] += b_proj * I_s * turns
-        
-        # add effects of toroidal field coil
-        vac_signal += calibration_coeff[self.probe_indices] * self.snapshot["It"]
+        # endregion
+
+        # calculate vacuum signal
+        if not hasattr(self, '_vac_bprobe_matrices'):
+            self._vac_bprobe_matrices = {}
+
+        if projection not in self._vac_bprobe_matrices:
+            self._vac_bprobe_matrices[projection] = _cal_vac_b(projection_function)
+
+        num_pf_coils = len(self.tt1.pf_active.coil)
+        currents_array = np.asarray(self.snapshot['pf_currents'][:num_pf_coils], dtype=float)
+
+        vac_signal = self._vac_bprobe_matrices[projection] @ currents_array
+
+        # add effect of toroidal field coil
+        vac_signal += calibration_coeff[self.probe_indices] * self.snapshot['It']
 
         return vac_signal
     
