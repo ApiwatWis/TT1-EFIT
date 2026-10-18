@@ -34,11 +34,8 @@ class EFIT:
         """    
         r_dist = np.sqrt((R-R_center)**2 + (Z-Z_center)**2)
 
-        # calculate current density
-        if r_dist < a_minor_guess:
-            return 1.0 - (r_dist / a_minor_guess)**2
-        
-        return 0.0
+        # calculate current density (parabolic inside a_minor_guess, zero outside)
+        return np.where(r_dist < a_minor_guess, 1.0 - (r_dist / a_minor_guess)**2, 0.0)
 
     def _extract_flux_loop_pos(self, flux_loop_indices: list[int] | slice):
         flux_loop_pos = [
@@ -461,38 +458,17 @@ class EFIT:
         """
         Initialize plasma current density profile on the computational grid using experimental data and defined profile_funciton
         """
-        #TODO: vectorize function to omit nested looping necessity
-
-        # create empty grid to store result
-        J_phi_initial = np.zeros(shape = (self.grid.nr, self.grid.nz))
-
-        # calculate current density profile at each grid
-        for i in range(self.grid.nr):
-            for j in range(self.grid.nz):
-                R = self.grid.r_1d[i]
-                Z = self.grid.z_1d[j]
-
-                # assign current if inside plasma minor radius
-                J_phi_initial[i,j] = self.plasma_current_density_profile(R=R, Z=Z, R_center=R_center, Z_center=Z_center)
+        # calculate current density profile on the whole grid at once
+        # (plasma_current_density_profile must accept 2-D arrays R, Z)
+        J_phi_initial = self.plasma_current_density_profile(
+            R=self.grid.R, Z=self.grid.Z, R_center=R_center, Z_center=Z_center
+        )
 
         # scale current density according to measured plasma current from Rogowski coil
         measured_Ip = self.snapshot["Ip"][0]
         self.J_phi_scaled = self.plasma.scale_current_to_measured_Ip(J_phi_initial, self.grid.dr, self.grid.dz, measured_Ip)
         self.J_phi_scaled_init = self.J_phi_scaled
         return self.J_phi_scaled
-
-    def vectorized_J(self, R_center, Z_center, a_minor, grid):
-        # TODO: replace current initialize_scaled_J
-        """
-        Vectorized J calculation
-        """
-        J_phi = np.zeros(shape=(grid.nr, grid.nz))
-
-        r_dist = np.sqrt((grid.R - R_center)**2 + (grid.Z - Z_center)**2)
-        interior_mask = r_dist < a_minor
-
-        J_phi[interior_mask] = 1.0 * (1.0-(r_dist[interior_mask] / a_minor)**2)
-        return J_phi
 
     def _cal_loss(self):
         return np.sum((self.plasma.b_weighted - self.plasma.A_weighted @ self.plasma.U)**2)
