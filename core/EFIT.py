@@ -260,33 +260,24 @@ class EFIT:
     ### Flux loops ###
     def _cal_G_coils_matrix(self):
         """
-        Green matrix to calculate the coils contribution to psi
+        Green matrix to psi on computational grid caused by magnetic coils
         """
-        #TODO: vectorization
         # --- Pre-compute PF Coils Green's Matrix ---
-        num_pf_coils = len(self.tt1.pf_active.coil)
-        self.G_coils_matrix = np.zeros((num_pf_coils, self.grid.nr, self.grid.nz))
-
-        for pf_i, coil in enumerate(
-                tqdm(self.tt1.pf_active.coil, desc="Precomputing PF Coils Response Matrix")
+        geometry = self._get_pf_geometry()
+        self.G_coils_matrix = np.zeros((len(geometry), self.grid.nr, self.grid.nz))
+ 
+        R_d = np.asarray(self.grid.r_1d, dtype=float)[None, :, None]
+        z_d = np.asarray(self.grid.z_1d, dtype=float)[None, None, :]
+ 
+        for pf_i, (elem_r, elem_z, turns) in enumerate(
+                tqdm(geometry, desc="Precomputing PF Coils Response Matrix")
         ):
-            turns = coil.turns
-            for elem in coil.element:
-                R_s = elem.r
-                z_s = elem.z
-                
-                # Calculate the geometric response for this element across the whole grid
-                for i in range(self.grid.nr):
-                    for j in range(self.grid.nz):
-                        R_d = self.grid.r_1d[i]
-                        z_d = self.grid.z_1d[j]
-                        
-                        g_psi = self.gm.psi_green(R_s, z_s, R_d, z_d)
-                        self.G_coils_matrix[pf_i, i, j] += g_psi * turns 
-        
+            # (n_elem, nr, nz) in one broadcast call, then sum over the coil's elements
+            g_psi = self.gm.psi_green(elem_r[:, None, None], elem_z[:, None, None], R_d, z_d)
+            self.G_coils_matrix[pf_i] = g_psi.sum(axis=0) * turns
+ 
         print("PF Coils Response Matrix Precomputation Complete!")
         return self.G_coils_matrix
-
 
     def cal_vacuum_flux_on_grid(self):
         """
