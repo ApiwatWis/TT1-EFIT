@@ -237,8 +237,8 @@ class EFIT:
             self.snapshot = self.load_snapshot(new_time)
             self.psi_coils = self.cal_psi_pf_grid()
             self.vac_loops = self.cal_psi_pf_loops()
-            self.vac_tangent = self._cal_vac_b(projection='GBPT')
-            self.vac_normal = self._cal_vac_b(projection='GBPN')
+            self.vac_tangent = self._cal_b_pf_bprobe(projection='GBPT')
+            self.vac_normal = self._cal_b_pf_bprobe(projection='GBPN')
 
         return
     
@@ -379,7 +379,7 @@ class EFIT:
 
     ### Magnetic probes ###
 
-    def _cal_vac_b(self, projection):
+    def _cal_b_pf_bprobe(self, projection):
         """
         Calculate vacuum magnetic field at each magnetic probes
         """
@@ -408,7 +408,7 @@ class EFIT:
 
         return vac_signal
     
-    def _cal_G_bprobe(self):
+    def _cal_G_plasma_bprobe(self):
         """
         Calculate Green matrix of specified magnetic probes
         """
@@ -521,9 +521,9 @@ class EFIT:
         if self.psi_coils is None: self.psi_coils = self.cal_psi_pf_grid()
         if self.vac_loops is None: self.vac_loops = self.cal_psi_pf_loops()
         if self.G_flux is None: self.G_flux = self._cal_G_plasma_loops()
-        if self.G_bprobe is None: self.G_bprobe = self._cal_G_bprobe()
-        if self.vac_tangent is None: self.vac_tangent = self._cal_vac_b(projection='GBPT')
-        if self.vac_normal is None: self.vac_normal = self._cal_vac_b(projection='GBPN')
+        if self.G_bprobe is None: self.G_bprobe = self._cal_G_plasma_bprobe()
+        if self.vac_tangent is None: self.vac_tangent = self._cal_b_pf_bprobe(projection='GBPT')
+        if self.vac_normal is None: self.vac_normal = self._cal_b_pf_bprobe(projection='GBPN')
 
         if self.J_phi_scaled_init is None:
             self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)

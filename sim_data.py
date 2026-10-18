@@ -346,7 +346,7 @@ if __name__ == "__main__":
         solver.G_coils_matrix = pickle.load(f)
 
     solver._cal_G_flux()
-    solver._cal_G_bprobe()
+    solver._cal_G_plasma_bprobe()
 
     # endregion
 
