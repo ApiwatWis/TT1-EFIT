@@ -46,7 +46,7 @@ class EFIT:
             for loop in np.array(self.tt1.magnetics.flux_loop)[self.flux_loop_indices]
             ]
         
-        return flux_loop_pos
+        return np.asarray(flux_loop_pos, dtype=float)
 
     def _extract_bprobe_pos(self, probe_indices: list[int] | slice):
         bprobe_pos = []
@@ -312,14 +312,29 @@ class EFIT:
             The factor :math:`2\pi` converts the flux from a per-radian quantity to the
             total flux over a full revolution.
         """
-        self.vac_loops = np.zeros(len(np.array(self.tt1.magnetics.flux_loop)[self.flux_loop_indices]))
-        for k, (R_d, z_d) in enumerate(self.flux_pos):
-            for pf_i, coil in enumerate(self.tt1.pf_active.coil):
-                I_s = self.snapshot['pf_currents'][pf_i]
-                turns = coil.turns
-                for elem in coil.element:
-                    self.vac_loops[k] += self.gm.psi_green(elem.r, elem.z, R_d, z_d) * I_s * turns * (2*np.pi)
-        
+
+        def _cal_vac_loop_matrix():
+            'Green function of flux loops * turns * 2pi'
+            geometry = self._get_pf_geometry()
+            R_d, z_d = self.flux_pos[:,0], self.flux_pos[:,1]
+
+            M = np.zeros((len(self.flux_pos), len(geometry)))
+            for pf_i, (elem_r, elem_z, turns) in enumerate(geometry):
+                g_psi = self.gm.psi_green(elem_r[None, :], elem_z[None, :], R_d[:,None], z_d[:,None])
+
+                M[:, pf_i] = g_psi.sum(axis=1) * turns * 2 * np.pi
+            return M
+
+        if not hasattr(self, '_vac_loop_matrix'):
+            self._vac_loop_matrix = _cal_vac_loop_matrix()
+
+        num_pf_coils = len(self.tt1.pf_active.coil)
+        currents_array = np.asarray(
+            self.snapshot['pf_currents'][:num_pf_coils], dtype=float
+        )
+
+        self.vac_loops = self._vac_loop_matrix @ currents_array
+
         return self.vac_loops
 
     def _cal_G_flux(self):
