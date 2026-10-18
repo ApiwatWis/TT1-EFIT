@@ -56,7 +56,7 @@ class EFIT:
             theta_rad = probe.position.angle_pol
             bprobe_pos.append((probe.position.r, probe.position.z, theta_rad))
         
-        return bprobe_pos
+        return np.asarray(bprobe_pos, dtype=float)
 
     def __init__(
         self, 
@@ -410,14 +410,23 @@ class EFIT:
     
     def _cal_G_plasma_bprobe(self):
         """
-        Calculate Green matrix of specified magnetic probes
+        Calculate Green matrix of specified magnetic probes with plasma on computational grid
+        as current source
         """
-        self.G_bprobe = np.zeros((len(self.bprobe_pos), self.grid.nr, self.grid.nz,2))
-        for k, (R_d, z_d, _) in enumerate(self.bprobe_pos):
-            for i_grid in range(self.grid.nr):
-                for j_grid in range(self.grid.nz):
-                    g_br, g_bz = self.gm.b_field_green(self.grid.r_1d[i_grid], self.grid.z_1d[j_grid], R_d, z_d)
-                    self.G_bprobe[k, i_grid, j_grid, :] = [g_br, g_bz]
+        self.G_bprobe = np.zeros((len(self.bprobe_pos), self.grid.nr, self.grid.nz, 2))
+
+        R_s = np.asarray(self.grid.r_1d, dtype=float)[:, None]
+        z_s = np.asarray(self.grid.z_1d, dtype=float)[None, :]
+
+        for k, (R_d, z_d, *_) in enumerate(self.bprobe_pos):
+            g_br, g_bz = self.gm.b_field_green(
+                R_s, z_s,
+                R_d, z_d
+            )
+
+            self.G_bprobe[k, ..., 0] = g_br
+            self.G_bprobe[k, ..., 1] = g_bz
+
         return self.G_bprobe
 
     ### Plasma density profile J ###
