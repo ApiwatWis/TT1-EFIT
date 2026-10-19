@@ -34,7 +34,7 @@ DISPLACEMENT_SIGNALS = (
 )
 
 DIAGNOSTIC_SIGNALS = (
-    *(f"FL{i}" for i in range(5)),
+    *(f"flux_loops{i + 1}" for i in range(5)),
     *(f"GBP{i + 1}T" for i in range(12)),
     *(f"GBP{i + 1}N" for i in range(12)),
     "Ip",
@@ -53,6 +53,12 @@ SIGNAL_UNITS = {
 }
 
 ALL_SIGNALS = DISPLACEMENT_SIGNALS + DIAGNOSTIC_SIGNALS
+
+# Plot font sizes (pt)
+LABEL_FS = 13   # axis labels
+TICK_FS = 12    # tick labels
+LEGEND_FS = 11  # legends / RMSE text
+CURSOR_FS = 12  # time cursor label
 
 MIN_SIGNALS = 3
 MAX_SIGNALS = 6
@@ -194,8 +200,16 @@ class TimeSeriesPage(QWidget):
         )
 
         sidebar.setFixedWidth(
-            300
+            340
         )
+
+        # Larger text for everything in the sidebar
+        sidebar.setStyleSheet("""
+            QLabel { font-size: 17px; }
+            #sectionTitle { font-size: 17px; }
+            QCheckBox { font-size: 16px; }
+            QListWidget { font-size: 16px; }
+        """)
 
         layout = QVBoxLayout(
             sidebar
@@ -217,7 +231,7 @@ class TimeSeriesPage(QWidget):
         # -------------------------------------------------
 
         self.save_contour_checkbox = QCheckBox(
-            "Save GEQDSK"
+            "Save contour at each time step"
         )
 
         layout.addWidget(
@@ -567,11 +581,11 @@ class TimeSeriesPage(QWidget):
 
             ax.set_ylabel(
                 ylabel,
-                fontsize=11,
+                fontsize=LABEL_FS,
             )
 
             ax.tick_params(
-                labelsize=10
+                labelsize=TICK_FS
             )
 
             if i < n - 1:
@@ -584,7 +598,7 @@ class TimeSeriesPage(QWidget):
 
                 ax.set_xlabel(
                     "Time [s]",
-                    fontsize=11,
+                    fontsize=LABEL_FS,
                 )
 
             # =================================================
@@ -703,7 +717,7 @@ class TimeSeriesPage(QWidget):
                 }
 
                 ax.legend(
-                    fontsize=9,
+                    fontsize=LEGEND_FS,
                     loc="upper right",
                     frameon=False,
                 )
@@ -767,7 +781,7 @@ class TimeSeriesPage(QWidget):
             1.04,
             "",
             transform=label_transform,
-            fontsize=10,
+            fontsize=CURSOR_FS,
             color="dimgray",
             ha="center",
             va="bottom",
@@ -951,7 +965,7 @@ class TimeSeriesPage(QWidget):
                 # -------------------------------------------------
 
                 ax.legend(
-                    fontsize=9,
+                    fontsize=LEGEND_FS,
                     loc="upper right",
                     frameon=False,
                 )

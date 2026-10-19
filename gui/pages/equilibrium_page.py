@@ -1,3 +1,5 @@
+import numpy as np
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QWidget,
@@ -11,13 +13,127 @@ from PySide6.QtWidgets import (
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 
+from matplotlib.ticker import (
+    MaxNLocator,
+    LogLocator,
+    NullLocator,
+    FormatStrFormatter,
+    LinearLocator,
+    FixedLocator,
+    FuncFormatter,
+    NullFormatter,
+    ScalarFormatter,
+)
+
 from core.weight import calc_sigma_preshot
 
 # Plot font sizes (pt). Larger than the solver's draw_contourf
 # defaults, which are re-applied here after each draw.
-TITLE_FS = 12
-LABEL_FS = 11
-TICK_FS = 10
+TITLE_FS = 16
+LABEL_FS = 15
+TICK_FS = 14
+
+# Sidebar
+SIDEBAR_WIDTH = 210
+VALUE_COLOR = "#1565c0"
+SIDEBAR_TITLE_PX = 17   # section titles (AXIS, OPTIMIZATION)
+SIDEBAR_NAME_PX = 17    # static names (R axis [m], ...)
+SIDEBAR_VALUE_PX = 18   # values
+
+# Smaller fonts for the two plots in the bottom row
+# (convergence / residual), which are short in height
+BOTTOM_TITLE_FS = 12
+BOTTOM_LABEL_FS = 11
+BOTTOM_TICK_FS = 10
+
+# Decimal places shown on tick labels (contour axes and colorbars)
+DECIMALS = 2
+
+# Target number of tick marks on every axis of every plot
+N_TICKS = 5
+
+
+class FixedDecimalFormatter(ScalarFormatter):
+    """Scientific-notation formatter (single multiplier at the top)
+    whose tick labels always show DECIMALS decimal places."""
+
+    def __init__(self):
+        super().__init__(useMathText=False)
+        self.set_scientific(True)
+        self.set_powerlimits((0, 0))
+
+    def _set_format(self):
+        self.format = f"%.{DECIMALS}f"
+
+
+def fixed_decimals(axis):
+    """Plain tick labels with exactly DECIMALS decimal places."""
+    axis.set_major_formatter(FormatStrFormatter(f"%.{DECIMALS}f"))
+
+
+def set_log_ticks(ax):
+    """
+    Log y-axis with readable values. Uses powers of ten (1e-4, 1e-3, ...)
+    when the data spans enough decades; otherwise 1-2-5 values (2e-4,
+    5e-4, ...); and as a last resort evenly spaced (geometric) values so
+    something is always shown.
+    """
+
+    ymin, ymax = ax.get_ylim()
+    lo = int(np.ceil(np.log10(ymin)))
+    hi = int(np.floor(np.log10(ymax)))
+
+    if hi - lo + 1 >= 3:
+        # Decades only, thinned so there are at most N_TICKS
+        stride = int(np.ceil((hi - lo + 1) / N_TICKS))
+        ticks = 10.0 ** np.arange(hi, lo - 1, -stride)
+
+    else:
+        # 1-2-5 values inside the view range
+        candidates = np.array([
+            m * 10.0 ** p
+            for p in range(int(np.floor(np.log10(ymin))), hi + 1)
+            for m in (1, 2, 5)
+        ])
+        ticks = candidates[(candidates >= ymin) & (candidates <= ymax)]
+
+        if len(ticks) < 3:
+            # Narrow range: round values (e.g. 3.0e-4, 3.5e-4, ...)
+            nice = MaxNLocator(
+                nbins=N_TICKS - 1, steps=[1, 2, 5, 10]
+            ).tick_values(ymin, ymax)
+            ticks = nice[(nice >= ymin) & (nice <= ymax) & (nice > 0)]
+
+        if len(ticks) < 2:
+            ticks = np.geomspace(ymin, ymax, N_TICKS)
+
+    def fmt(v, _):
+        exp = int(np.floor(np.log10(v)))
+        return f"{v / 10.0 ** exp:.2g}e{exp}"
+
+    ax.yaxis.set_major_locator(FixedLocator(np.sort(ticks)))
+    ax.yaxis.set_minor_locator(NullLocator())
+    ax.yaxis.set_major_formatter(FuncFormatter(fmt))
+    ax.yaxis.set_minor_formatter(NullFormatter())
+
+
+def limit_ticks(axis, log=False, integer=False):
+    """Give an axis about N_TICKS major ticks and no minor ticks, so
+    every plot shows the same amount of tick marks."""
+
+    if log:
+        axis.set_major_locator(LogLocator(base=10, numticks=N_TICKS))
+    else:
+        axis.set_major_locator(
+            MaxNLocator(
+                nbins=N_TICKS - 1,
+                steps=[1, 2, 5, 10],
+                integer=integer,
+            )
+        )
+
+    axis.set_minor_locator(NullLocator())
+
 
 class EquilibriumPage(QWidget):
 
@@ -118,136 +234,86 @@ class EquilibriumPage(QWidget):
     def create_sidebar(self):
         sidebar = QWidget()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(260)
+        sidebar.setFixedWidth(SIDEBAR_WIDTH)
 
         layout = QVBoxLayout(sidebar)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(8)
 
         # -------------------------------------------------
-        # AXIS title
+        # AXIS
         # -------------------------------------------------
-        axis_title = QLabel("AXIS")
-        axis_title.setObjectName("sectionTitle")
-        layout.addWidget(axis_title)
+        self.add_section_header(layout, "AXIS")
 
-        # -------------------------------------------------
-        # Axis separator
-        # -------------------------------------------------
-        axis_line = QFrame()
-        axis_line.setFrameShape(QFrame.Shape.HLine)
-        axis_line.setFrameShadow(QFrame.Shadow.Plain)
-        axis_line.setObjectName("axisLine")
-        layout.addWidget(axis_line)
-
-        # -------------------------------------------------
-        # Axis values
-        # -------------------------------------------------
-        axis_grid = QGridLayout()
-        axis_grid.setContentsMargins(0, 0, 0, 0)
-        axis_grid.setHorizontalSpacing(12)
-        axis_grid.setVerticalSpacing(6)
-
-        # Left column: labels
-        axis_grid.addWidget(QLabel("R axis [m]"), 0, 0)
-        axis_grid.addWidget(QLabel("Z axis [m]"), 1, 0)
-        axis_grid.addWidget(QLabel("a minor [m]"), 2, 0)
-
-        # Right column: values
         self.r_axis_label = QLabel("X")
         self.z_axis_label = QLabel("X")
         self.a_minor_label = QLabel("X")
 
-        for value_label in (
-            self.r_axis_label,
-            self.z_axis_label,
-            self.a_minor_label,
-        ):
-            value_label.setAlignment(
-                Qt.Alignment(
-                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-                )
-            )
-        axis_grid.addWidget(self.r_axis_label, 0, 1)
-        axis_grid.addWidget(self.z_axis_label, 1, 1)
-        axis_grid.addWidget(self.a_minor_label, 2, 1)
-
-        # Push value column to the right edge
-        axis_grid.setColumnStretch(0, 0)
-        axis_grid.setColumnStretch(1, 1)
-
-        layout.addLayout(axis_grid)
+        self.add_item(layout, "R axis [m]", self.r_axis_label)
+        self.add_item(layout, "Z axis [m]", self.z_axis_label)
+        self.add_item(layout, "a minor [m]", self.a_minor_label)
 
         self.update_axis_values()
 
         # -------------------------------------------------
-        # OPTIMIZATION title
+        # OPTIMIZATION
         # -------------------------------------------------
-        optimization_title = QLabel("OPTIMIZATION")
-        optimization_title.setObjectName("sectionTitle")
-        layout.addWidget(optimization_title)
+        self.add_section_header(layout, "OPTIMIZATION")
 
-        # -------------------------------------------------
-        # Optimization separator
-        # -------------------------------------------------
-        optimization_line = QFrame()
-        optimization_line.setFrameShape(QFrame.Shape.HLine)
-        optimization_line.setFrameShadow(QFrame.Shadow.Plain)
-        optimization_line.setObjectName("axisLine")
-        layout.addWidget(optimization_line)
-
-        # -------------------------------------------------
-        # Optimization values
-        # -------------------------------------------------
-        optimization_grid = QGridLayout()
-        optimization_grid.setContentsMargins(0, 0, 0, 0)
-        optimization_grid.setHorizontalSpacing(12)
-        optimization_grid.setVerticalSpacing(6)
-
-        # Left column: labels
-        optimization_grid.addWidget(QLabel("|Δψ|"), 0, 0)
-        optimization_grid.addWidget(QLabel("Convergence"), 1, 0)
-        optimization_grid.addWidget(QLabel("# iterations"), 2, 0)
-        optimization_grid.addWidget(QLabel("Residual"), 3, 0)
-        optimization_grid.addWidget(QLabel("βp"), 4, 0)
-
-        # Right column: values
         self.delta_psi_label = QLabel("X")
         self.convergence_label = QLabel("X")
         self.iterations_label = QLabel("X")
         self.residual_label = QLabel("X")
         self.beta_poloidal_label = QLabel("X")
 
-        for value_label in (
-            self.delta_psi_label,
-            self.convergence_label,
-            self.iterations_label,
-            self.residual_label,
-            self.beta_poloidal_label
-        ):
-            value_label.setAlignment(
-                Qt.Alignment(
-                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-                )
-            )
-
-        optimization_grid.addWidget(self.delta_psi_label, 0, 1)
-        optimization_grid.addWidget(self.convergence_label, 1, 1)
-        optimization_grid.addWidget(self.iterations_label, 2, 1)
-        optimization_grid.addWidget(self.residual_label, 3, 1)
-        optimization_grid.addWidget(self.beta_poloidal_label, 4, 1)
-
-        # Push value column to the right edge
-        optimization_grid.setColumnStretch(0, 0)
-        optimization_grid.setColumnStretch(1, 1)
-
-        layout.addLayout(optimization_grid)
+        self.add_item(layout, "|Δψ|", self.delta_psi_label)
+        self.add_item(layout, "Convergence", self.convergence_label)
+        self.add_item(layout, "# iterations", self.iterations_label)
+        self.add_item(layout, "Residual", self.residual_label)
+        self.add_item(layout, "βp", self.beta_poloidal_label)
 
         self.update_optimization_values()
 
         layout.addStretch()
 
         return sidebar
+
+    def add_section_header(self, layout, text):
+        """Section title followed by a separator line."""
+
+        title = QLabel(text)
+        title.setObjectName("sectionTitle")
+        title.setStyleSheet(f"font-size: {SIDEBAR_TITLE_PX}px;")
+        layout.addWidget(title)
+
+        line = QFrame()
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setFrameShadow(QFrame.Shadow.Plain)
+        line.setObjectName("axisLine")
+        layout.addWidget(line)
+
+    def add_item(self, layout, name, value_label):
+        """Name on top, value (in accent colour) directly below it."""
+
+        value_label.setAlignment(
+            Qt.Alignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
+        )
+        value_label.setStyleSheet(
+            f"color: {VALUE_COLOR}; font-weight: bold; "
+            f"font-size: {SIDEBAR_VALUE_PX}px; background: transparent;"
+        )
+
+        item = QVBoxLayout()
+        item.setSpacing(0)
+        name_label = QLabel(name)
+        name_label.setStyleSheet(f"font-size: {SIDEBAR_NAME_PX}px;")
+        item.addWidget(name_label)
+        item.addWidget(value_label)
+
+        layout.addLayout(item)
+
     # =====================================================
     # PLOTS
     # =====================================================
@@ -285,6 +351,10 @@ class EquilibriumPage(QWidget):
 
         self.delta_canvas, self.delta_figure = self.create_canvas()
         self.residual_canvas, self.residual_figure = self.create_canvas()
+
+        # Enough height that titles, tick values and axis labels fit
+        self.delta_canvas.setMinimumHeight(180)
+        self.residual_canvas.setMinimumHeight(180)
 
         bottom_layout = QHBoxLayout()
 
@@ -350,10 +420,18 @@ class EquilibriumPage(QWidget):
             # --- readable fonts (override draw_contourf defaults) ---
             ax.set_title(title, fontsize=TITLE_FS)
             ax.tick_params(labelsize=TICK_FS)
+            limit_ticks(ax.xaxis)
+            limit_ticks(ax.yaxis)
+            fixed_decimals(ax.xaxis)
+            fixed_decimals(ax.yaxis)
 
             # Colorbar axes is the last axes added to the figure
             cbar_ax = figure.axes[-1]
             cbar_ax.tick_params(labelsize=TICK_FS)
+            # Exactly N_TICKS evenly spaced ticks, including min and max
+            cbar_ax.yaxis.set_major_locator(LinearLocator(numticks=N_TICKS))
+            cbar_ax.yaxis.set_minor_locator(NullLocator())
+            cbar_ax.yaxis.set_major_formatter(FixedDecimalFormatter())
             cbar_ax.yaxis.label.set_fontsize(LABEL_FS)
             cbar_ax.yaxis.get_offset_text().set_fontsize(TICK_FS)
 
@@ -379,11 +457,15 @@ class EquilibriumPage(QWidget):
             ax = figure.add_subplot(111)
 
             ax.plot(history, color='black')
-            ax.set_title(title, fontsize=TITLE_FS)
-            ax.set_xlabel("Iteration", fontsize=LABEL_FS)
-            ax.set_ylabel(ylabel, fontsize=LABEL_FS)
-            ax.tick_params(labelsize=TICK_FS)
+            ax.set_title(title, fontsize=BOTTOM_TITLE_FS)
+            ax.set_xlabel("Iteration", fontsize=BOTTOM_LABEL_FS)
+            ax.set_ylabel(ylabel, fontsize=BOTTOM_LABEL_FS)
+            ax.tick_params(labelsize=BOTTOM_TICK_FS)
             ax.set_yscale('log')
+
+            limit_ticks(ax.xaxis, integer=True)
+
+            set_log_ticks(ax)
 
             ax.axvline(self.solver.first_num_iteration, ls='--', color='red')
 
