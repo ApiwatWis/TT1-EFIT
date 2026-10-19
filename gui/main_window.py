@@ -13,16 +13,124 @@ from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
     QDialogButtonBox,
-    QProgressDialog,
-    QApplication,
+    QProgressBar,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThread, Signal
 from pathlib import Path
 import shutil
+
+import numpy as np
 
 from gui.pages.equilibrium_page import EquilibriumPage
 from gui.pages.time_series_page import TimeSeriesPage
 from core.EFIT import EFIT
+
+
+class LoadingPopup(QDialog):
+    """Small non-modal popup (no window dimming) with a progress bar."""
+
+    def __init__(self, parent, text="Loading..."):
+        super().__init__(parent)
+
+        self.setWindowTitle("Loading")
+        self.setModal(False)
+        self.setWindowFlags(
+            Qt.Dialog
+            | Qt.CustomizeWindowHint
+            | Qt.WindowTitleHint
+            | Qt.WindowStaysOnTopHint
+        )
+
+        layout = QVBoxLayout(self)
+
+        self.label = QLabel(text)
+        self.label.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.label)
+
+        # Range (0, 0) = indeterminate "busy" bar until steps start
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 0)
+        self.bar.setTextVisible(False)
+        layout.addWidget(self.bar)
+
+        self.setFixedSize(280, 100)
+
+        # Center over the main window
+        center = parent.geometry().center()
+        self.move(
+            center.x() - self.width() // 2,
+            center.y() - self.height() // 2,
+        )
+
+    def set_progress(self, done, total):
+        if total <= 0:
+            return
+
+        self.bar.setRange(0, total)
+        self.bar.setValue(min(done, total))
+
+        if done >= total:
+            # Loop finished; the solver is now writing files
+            self.label.setText("Saving...")
+        else:
+            self.label.setText(f"Time step {done} / {total}")
+
+
+class SeriesWorker(QThread):
+    """Builds the solver and runs the time-series reconstruction off
+    the GUI thread so the loading popup stays responsive."""
+
+    progress = Signal(int, int)
+    succeeded = Signal()
+    failed = Signal(str)
+
+    def __init__(self, page, shot, run, time_step, save_geqdsk):
+        super().__init__()
+        self.page = page
+        self.shot = shot
+        self.run_number = run
+        self.time_step = time_step
+        self.save_geqdsk = save_geqdsk
+        self.solver = None
+
+    def run(self):
+        try:
+            solver = EFIT(shot=self.shot, run=self.run_number)
+            self.solver = solver
+
+            # Number of steps series_reconstruction will run
+            # (same time grid it builds internally)
+            t1, t2 = solver.tt1.get_discharge_time()
+            total = len(np.arange(t1, t2, float(self.time_step)))
+            done = 0
+
+            self.progress.emit(0, total)
+
+            # Count completed steps by wrapping step_reconstruction on
+            # this instance only; EFIT itself is not modified.
+            original_step = solver.step_reconstruction
+
+            def counting_step(*args, **kwargs):
+                nonlocal done
+                result = original_step(*args, **kwargs)
+                done += 1
+                self.progress.emit(done, total)
+                return result
+
+            solver.step_reconstruction = counting_step
+
+            try:
+                self.page.run_series(
+                    solver, self.time_step, self.save_geqdsk
+                )
+            finally:
+                # Remove the wrapper; back to the class method
+                del solver.step_reconstruction
+
+        except Exception as e:
+            self.failed.emit(str(e))
+        else:
+            self.succeeded.emit()
 
 
 #TODO: add loading bar in case of non-existing G_coils
@@ -35,6 +143,8 @@ class MainWindow(QMainWindow):
         self.resize(1400, 900)
 
         self.solver = None
+        # Time series exports saved by Load, keyed by (shot, run)
+        self.series_saved = {}
 
         self.build_ui()
         self.apply_style()
@@ -140,21 +250,6 @@ class MainWindow(QMainWindow):
     def project_root(self):
         return Path(__file__).resolve().parents[1]
 
-    def show_busy(self, text):
-        """Show a non-closable 'busy' popup and let it paint before
-        the (blocking) solver call starts."""
-
-        dialog = QProgressDialog(text, None, 0, 0, self)
-        dialog.setWindowTitle(text.rstrip("."))
-        dialog.setWindowModality(Qt.WindowModal)
-        dialog.setCancelButton(None)
-        dialog.setMinimumDuration(0)
-        dialog.setWindowFlag(Qt.WindowCloseButtonHint, False)
-        dialog.show()
-        QApplication.processEvents()
-
-        return dialog
-
     def export_reconstruction(self):
         """Dispatch export to the currently active page."""
 
@@ -167,39 +262,46 @@ class MainWindow(QMainWindow):
             return
 
         current_page = self.stack.currentWidget()
-        shot_dir = self.project_root() / "results" / "shots" / self.shot_edit.text().strip()
 
-        try:
-            if current_page is self.equilibrium_page:
+        if current_page is self.equilibrium_page:
+            shot_dir = Path(
+                "results", "shots", self.shot_edit.text().strip()
+            ).resolve()
+
+            try:
                 self.equilibrium_page.export()
+            except Exception as e:
+                QMessageBox.critical(self, "Export Failed", str(e))
+                return
 
-                message = f"GEQDSK exported successfully.\n\nSaved to:\n{shot_dir / 'geqdsk'}"
+            QMessageBox.information(
+                self,
+                "Export Complete",
+                f"GEQDSK exported successfully.\n\nSaved to:\n{shot_dir / 'geqdsk'}"
+            )
 
-            else:
-                busy = self.show_busy("Exporting...")
-                try:
-                    self.time_series_page.export(
-                        self.time_step_edit.text()
-                    )
-                finally:
-                    busy.close()
+        else:
+            # Time series is saved automatically on Load; look up
+            # by the shot / run currently typed in the toolbar
+            shot = self.shot_edit.text().strip()
+            run = self.run_edit.text().strip()
+            saved_message = self.series_saved.get((shot, run))
 
-                message = (
-                    "HDF5 exported successfully.\n\n"
-                    f"Saved to:\n{shot_dir / 'hdf5'}"
+            if saved_message is None:
+                QMessageBox.information(
+                    self,
+                    "Not Saved Yet",
+                    f"Shot {shot}, Run {run} has not been saved yet. "
+                    "Click Load to run the time series reconstruction "
+                    "and save the HDF5 file."
                 )
-
-                if self.time_series_page.save_contour_checkbox.isChecked():
-                    message += (
-                        "\n\nGEQDSK files saved to:\n"
-                        f"{shot_dir / 'geqdsk'}"
-                    )
-
-        except Exception as e:
-            QMessageBox.critical(self, "Export Failed", str(e))
-            return
-
-        QMessageBox.information(self, "Export Complete", message)
+            else:
+                QMessageBox.information(
+                    self,
+                    "Already Saved",
+                    f"Shot {shot}, Run {run} is already saved.\n\n"
+                    + saved_message
+                )
 
     def build_ui(self):
 
@@ -376,31 +478,71 @@ class MainWindow(QMainWindow):
         shot = int(self.shot_edit.text())
         run = int(self.run_edit.text())
 
-        self.solver = EFIT(
-            shot=shot,
-            run=run
-        )
-
         current_page = self.stack.currentWidget()
 
         if current_page is self.equilibrium_page:
             # Single time step reconstructs immediately at the given time
+            self.solver = EFIT(
+                shot=shot,
+                run=run
+            )
+
             self.equilibrium_page.set_solver(
                 self.solver,
                 self.time_edit.text()
             )
+            return
 
-        else:
-            # Time series runs the full discharge reconstruction
-            # immediately, using the toolbar's Time step value
-            busy = self.show_busy("Loading...")
-            try:
-                self.time_series_page.set_solver(
-                    self.solver,
-                    self.time_step_edit.text()
-                )
-            finally:
-                busy.close()
+        # Time series: run in a worker thread so the popup is shown
+        # and stays responsive while the reconstruction runs
+        self.load_button.setEnabled(False)
+        self.busy_dialog = LoadingPopup(self)
+        self.busy_dialog.show()
+
+        self.series_worker = SeriesWorker(
+            self.time_series_page,
+            shot,
+            run,
+            self.time_step_edit.text(),
+            self.time_series_page.save_contour_checkbox.isChecked(),
+        )
+        self.series_worker.progress.connect(self.busy_dialog.set_progress)
+        self.series_worker.succeeded.connect(self.on_series_done)
+        self.series_worker.failed.connect(self.on_series_failed)
+        self.series_worker.start()
+
+    def on_series_done(self):
+
+        worker = self.series_worker
+
+        self.busy_dialog.close()
+        self.load_button.setEnabled(True)
+
+        self.solver = worker.solver
+
+        # Plotting must happen on the GUI thread
+        self.time_series_page.show_results()
+
+        shot = str(worker.shot)
+        run = str(worker.run_number)
+        shot_dir = Path("results", "shots", shot).resolve()
+
+        message = (
+            "HDF5 saved successfully.\n\n"
+            f"Saved to:\n{shot_dir / 'hdf5'}"
+        )
+        if worker.save_geqdsk:
+            message += f"\n\nGEQDSK files saved to:\n{shot_dir / 'geqdsk'}"
+
+        self.series_saved[(shot, run)] = message
+        QMessageBox.information(self, "Load Complete", message)
+
+    def on_series_failed(self, error):
+
+        self.busy_dialog.close()
+        self.load_button.setEnabled(True)
+
+        QMessageBox.critical(self, "Load Failed", error)
 
     # =====================================================
     # TOP TOOLBAR

@@ -94,21 +94,15 @@ class TimeSeriesPage(QWidget):
 
         self.build_ui()
 
-    def export(self):
-        """Placeholder export action for time-series mode."""
-        QMessageBox.information(
-            self,
-            "Export",
-            "Coming soon.",
-        )
     # =====================================================
     # SOLVER / RUN
     # =====================================================
 
-    def set_solver(self, solver, time_step):
+    def run_series(self, solver, time_step, save_geqdsk):
         """
-        Store the solver, run the reconstruction, and update
-        the time-series plots.
+        Heavy part: set weights and run the series reconstruction
+        (saving HDF5). Contains no GUI calls, so it is safe to run
+        in a worker thread.
         """
 
         self.solver = solver
@@ -119,14 +113,28 @@ class TimeSeriesPage(QWidget):
 
         self.solver.series_reconstruction(
             time_step=float(time_step),
-            save_GEQDSK=self.save_contour_checkbox.isChecked(),
+            save_GEQDSK=save_geqdsk,
+            save_hdf5=True,
         )
+
+    def show_results(self):
+        """GUI part: must run on the main thread, after run_series."""
 
         # Rebuild axes because the solver may have changed.
         self._rebuild_axes()
 
         self.update_plots()
         self._update_discharge_parameters()
+
+    def set_solver(self, solver, time_step):
+        """Blocking convenience wrapper: run, then show results."""
+
+        self.run_series(
+            solver,
+            time_step,
+            self.save_contour_checkbox.isChecked(),
+        )
+        self.show_results()
 
     # =====================================================
     # UI
