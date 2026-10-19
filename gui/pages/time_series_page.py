@@ -34,7 +34,7 @@ DISPLACEMENT_SIGNALS = (
 )
 
 DIAGNOSTIC_SIGNALS = (
-    *(f"flux_loops{i + 1}" for i in range(5)),
+    *(f"FL{i}" for i in range(5)),
     *(f"GBP{i + 1}T" for i in range(12)),
     *(f"GBP{i + 1}N" for i in range(12)),
     "Ip",
