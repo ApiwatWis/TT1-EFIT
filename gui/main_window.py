@@ -165,7 +165,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        self.setWindowTitle("TT-1 Equilibrium Reconstruction")
+        self.setWindowTitle("T-FIT")
         self.resize(1400, 900)
 
         self.solver = None
@@ -340,7 +340,7 @@ class MainWindow(QMainWindow):
         # Title
         # -------------------------------------------------
 
-        title = QLabel("TT-1 EQUILIBRIUM ANALYSIS")
+        title = QLabel("T-FIT")
         title.setObjectName("title")
 
         main_layout.addWidget(title)
