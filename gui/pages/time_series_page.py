@@ -107,8 +107,17 @@ class TimeSeriesPage(QWidget):
 
         self.solver = solver
 
-        self.solver.set_sigma(
+        # Same weighting as the standalone script:
+        #   sigma[-2] (all GBPN) x 100, sigma[-1] (Ip) x inf
+        sigma = list(
             calc_sigma_preshot(self.solver)[0]
+        )
+        sigma[-2] *= 100.0
+        sigma[-1] *= np.inf
+
+        self.solver.set_sigma(
+            sigma,
+            print_weights=True,
         )
 
         self.solver.series_reconstruction(
