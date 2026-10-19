@@ -217,7 +217,7 @@ class TimeSeriesPage(QWidget):
         # -------------------------------------------------
 
         self.save_contour_checkbox = QCheckBox(
-            "Save contour at each time step"
+            "Save GEQDSK"
         )
 
         layout.addWidget(
