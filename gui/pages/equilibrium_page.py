@@ -26,7 +26,12 @@ class EquilibriumPage(QWidget):
             return
         self.solver.save_geqdsk()
 
-    def set_solver(self, solver, time_edit):
+    def run_step(self, solver, time_edit):
+        """
+        Heavy part: set weights and run the single-step
+        reconstruction. Contains no GUI calls, so it is safe to run
+        in a worker thread.
+        """
         self.solver = solver
         # --- setup automatic weights ---
         self.solver.set_sigma(
@@ -35,9 +40,16 @@ class EquilibriumPage(QWidget):
 
         self.solver.step_reconstruction(float(time_edit))
 
+    def show_results(self):
+        """GUI part: must run on the main thread, after run_step."""
         self.update_axis_values()
         self.update_optimization_values()
         self.update_plots()
+
+    def set_solver(self, solver, time_edit):
+        """Blocking convenience wrapper: run, then show results."""
+        self.run_step(solver, time_edit)
+        self.show_results()
 
     def update_axis_values(self):
 

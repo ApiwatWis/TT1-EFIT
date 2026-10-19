@@ -29,7 +29,7 @@ from core.EFIT import EFIT
 class LoadingPopup(QDialog):
     """Small non-modal popup (no window dimming) with a progress bar."""
 
-    def __init__(self, parent, text="Loading..."):
+    def __init__(self, parent, text="Loading...", show_bar=True):
         super().__init__(parent)
 
         self.setWindowTitle("Loading")
@@ -51,9 +51,10 @@ class LoadingPopup(QDialog):
         self.bar = QProgressBar()
         self.bar.setRange(0, 0)
         self.bar.setTextVisible(False)
+        self.bar.setVisible(show_bar)
         layout.addWidget(self.bar)
 
-        self.setFixedSize(280, 100)
+        self.setFixedSize(280, 100 if show_bar else 70)
 
         # Center over the main window
         center = parent.geometry().center()
@@ -74,6 +75,31 @@ class LoadingPopup(QDialog):
             self.label.setText("Saving...")
         else:
             self.label.setText(f"Time step {done} / {total}")
+
+
+class SingleStepWorker(QThread):
+    """Builds the solver and runs the single-step reconstruction off
+    the GUI thread so the loading popup stays responsive."""
+
+    succeeded = Signal()
+    failed = Signal(str)
+
+    def __init__(self, page, shot, run, time_value):
+        super().__init__()
+        self.page = page
+        self.shot = shot
+        self.run_number = run
+        self.time_value = time_value
+        self.solver = None
+
+    def run(self):
+        try:
+            self.solver = EFIT(shot=self.shot, run=self.run_number)
+            self.page.run_step(self.solver, self.time_value)
+        except Exception as e:
+            self.failed.emit(str(e))
+        else:
+            self.succeeded.emit()
 
 
 class SeriesWorker(QThread):
@@ -481,16 +507,21 @@ class MainWindow(QMainWindow):
         current_page = self.stack.currentWidget()
 
         if current_page is self.equilibrium_page:
-            # Single time step reconstructs immediately at the given time
-            self.solver = EFIT(
-                shot=shot,
-                run=run
-            )
+            # Single time step: run in a worker thread so the popup
+            # (no progress bar) is shown while it reconstructs
+            self.load_button.setEnabled(False)
+            self.busy_dialog = LoadingPopup(self, show_bar=False)
+            self.busy_dialog.show()
 
-            self.equilibrium_page.set_solver(
-                self.solver,
-                self.time_edit.text()
+            self.single_worker = SingleStepWorker(
+                self.equilibrium_page,
+                shot,
+                run,
+                self.time_edit.text(),
             )
+            self.single_worker.succeeded.connect(self.on_single_done)
+            self.single_worker.failed.connect(self.on_series_failed)
+            self.single_worker.start()
             return
 
         # Time series: run in a worker thread so the popup is shown
@@ -510,6 +541,16 @@ class MainWindow(QMainWindow):
         self.series_worker.succeeded.connect(self.on_series_done)
         self.series_worker.failed.connect(self.on_series_failed)
         self.series_worker.start()
+
+    def on_single_done(self):
+
+        self.busy_dialog.close()
+        self.load_button.setEnabled(True)
+
+        self.solver = self.single_worker.solver
+
+        # Plotting must happen on the GUI thread
+        self.equilibrium_page.show_results()
 
     def on_series_done(self):
 
