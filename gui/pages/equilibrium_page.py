@@ -13,6 +13,12 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 
 from core.weight import calc_sigma_preshot
 
+# Plot font sizes (pt). Larger than the solver's draw_contourf
+# defaults, which are re-applied here after each draw.
+TITLE_FS = 12
+LABEL_FS = 11
+TICK_FS = 10
+
 class EquilibriumPage(QWidget):
 
     def __init__(self, solver):
@@ -112,7 +118,7 @@ class EquilibriumPage(QWidget):
     def create_sidebar(self):
         sidebar = QWidget()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(220)
+        sidebar.setFixedWidth(260)
 
         layout = QVBoxLayout(sidebar)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -319,20 +325,20 @@ class EquilibriumPage(QWidget):
 
         contour_plots = (
             (self.psi_canvas, self.psi_figure,
-             self.solver.psi_total, "-Poloidal Flux/2π", r"$\psi$ [Wb/rad]"),
+             self.solver.psi_total, "Poloidal Flux", r"$\psi$ [Wb/rad]"),
             (self.current_canvas, self.current_figure,
-             self.solver.J_phi_scaled, "Toroidal Current", r"J [A/m$^2$]"),
+             self.solver.J_phi_scaled, "Current Density", r"$J_\phi$ [A/m$^2$]"),
             (self.pressure_canvas, self.pressure_figure,
-             self.solver.plasma_pressure * self.solver.plasma.eV_J, "Pressure", r"p [Pa]"),
+             self.solver.plasma_pressure * self.solver.plasma.eV_J, "Pressure", r"$p$ [Pa]"),
             (self.psi_error_canvas, self.psi_error_figure,
-             self.solver.sigma_psi, "Flux Error", r"$\sigma \psi$"),
+             self.solver.sigma_psi, "Flux Uncertainty", r"$\sigma \psi$"),
             (self.current_error_canvas, self.current_error_figure,
-             self.solver.sigma_J, "Current Error", r"$\sigma J$"),
+             self.solver.sigma_J, "Current Uncertainty", r"$\sigma J_\phi$"),
             (self.pressure_error_canvas, self.pressure_error_figure,
-             self.solver.sigma_pressure * self.solver.plasma.eV_J, "Pressure Error", r"$\sigma p$"),
+             self.solver.sigma_pressure * self.solver.plasma.eV_J, "Pressure Uncertainty", r"$\sigma p$"),
         )
 
-        for canvas, figure, values, _, contour_label in contour_plots:
+        for canvas, figure, values, title, contour_label in contour_plots:
 
             # Clear the whole figure (not just the axes) so the
             # old colorbar doesn't stick around next to the new one
@@ -340,6 +346,16 @@ class EquilibriumPage(QWidget):
             ax = figure.add_subplot(111)
 
             self.solver.draw_contourf(ax=ax, value=values, contour_label=contour_label)
+
+            # --- readable fonts (override draw_contourf defaults) ---
+            ax.set_title(title, fontsize=TITLE_FS)
+            ax.tick_params(labelsize=TICK_FS)
+
+            # Colorbar axes is the last axes added to the figure
+            cbar_ax = figure.axes[-1]
+            cbar_ax.tick_params(labelsize=TICK_FS)
+            cbar_ax.yaxis.label.set_fontsize(LABEL_FS)
+            cbar_ax.yaxis.get_offset_text().set_fontsize(TICK_FS)
 
             canvas.draw_idle()
 
@@ -352,9 +368,9 @@ class EquilibriumPage(QWidget):
 
         convergence_plots = (
             (self.delta_canvas, self.delta_figure,
-             self.solver.delta_psi_record, "", r"$|\Delta \psi|$"),
+             self.solver.delta_psi_record, "Convergence", r"$|\Delta \psi|$"),
             (self.residual_canvas, self.residual_figure,
-             self.solver.residual_record, "", "Residual2"),
+             self.solver.residual_record, "Residual", "Residual2"),
         )
 
         for canvas, figure, history, title, ylabel in convergence_plots:
@@ -363,10 +379,10 @@ class EquilibriumPage(QWidget):
             ax = figure.add_subplot(111)
 
             ax.plot(history, color='black')
-            ax.set_title(title, fontsize=10)
-            ax.set_xlabel("Iteration", fontsize=8)
-            ax.set_ylabel(ylabel, fontsize=8)
-            ax.tick_params(labelsize=7)
+            ax.set_title(title, fontsize=TITLE_FS)
+            ax.set_xlabel("Iteration", fontsize=LABEL_FS)
+            ax.set_ylabel(ylabel, fontsize=LABEL_FS)
+            ax.tick_params(labelsize=TICK_FS)
             ax.set_yscale('log')
 
             ax.axvline(self.solver.first_num_iteration, ls='--', color='red')

@@ -726,7 +726,7 @@ class MainWindow(QMainWindow):
                 background: white;
                 color: #333333;
                 font-family: Arial;
-                font-size: 13px;
+                font-size: 15px;
             }
 
 
@@ -755,7 +755,7 @@ class MainWindow(QMainWindow):
 
                 color: #888888;
 
-                font-size: 13px;
+                font-size: 15px;
                 font-weight: bold;
             }
 
@@ -782,7 +782,7 @@ class MainWindow(QMainWindow):
 
                 min-width: 80px;
 
-                font-size: 14px;
+                font-size: 15px;
             }
 
             QLineEdit:focus {
@@ -801,7 +801,7 @@ class MainWindow(QMainWindow):
 
                 padding: 9px 24px;
 
-                font-size: 14px;
+                font-size: 15px;
             }
 
 
@@ -916,7 +916,7 @@ class MainWindow(QMainWindow):
 
                 border: 1px solid #d5d5d5;
 
-                font-size: 12px;
+                font-size: 14px;
             }
 
         """)

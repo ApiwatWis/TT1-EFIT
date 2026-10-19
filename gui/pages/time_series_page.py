@@ -194,7 +194,7 @@ class TimeSeriesPage(QWidget):
         )
 
         sidebar.setFixedWidth(
-            240
+            300
         )
 
         layout = QVBoxLayout(
@@ -567,11 +567,11 @@ class TimeSeriesPage(QWidget):
 
             ax.set_ylabel(
                 ylabel,
-                fontsize=8,
+                fontsize=11,
             )
 
             ax.tick_params(
-                labelsize=7
+                labelsize=10
             )
 
             if i < n - 1:
@@ -584,7 +584,7 @@ class TimeSeriesPage(QWidget):
 
                 ax.set_xlabel(
                     "Time [s]",
-                    fontsize=8,
+                    fontsize=11,
                 )
 
             # =================================================
@@ -703,7 +703,7 @@ class TimeSeriesPage(QWidget):
                 }
 
                 ax.legend(
-                    fontsize=6,
+                    fontsize=9,
                     loc="upper right",
                     frameon=False,
                 )
@@ -767,7 +767,7 @@ class TimeSeriesPage(QWidget):
             1.04,
             "",
             transform=label_transform,
-            fontsize=7,
+            fontsize=10,
             color="dimgray",
             ha="center",
             va="bottom",
@@ -951,7 +951,7 @@ class TimeSeriesPage(QWidget):
                 # -------------------------------------------------
 
                 ax.legend(
-                    fontsize=6,
+                    fontsize=9,
                     loc="upper right",
                     frameon=False,
                 )
