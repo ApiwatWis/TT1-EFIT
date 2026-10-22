@@ -955,7 +955,6 @@ class EFIT:
         return line_integrated
 
     def cal_n_line_SEM(self):
-        #TODO: put 5 as len_los in hcn
         if self.cov_u is None:
             return np.full(len(self.i_hcn), np.inf)
 
@@ -969,19 +968,19 @@ class EFIT:
         # captures the full point-to-point covariance automatically.
         H_p = self.plasma.calc_pressure_jacobian().reshape(self.grid.nr, self.grid.nz, -1)
         H_p_los = H_p[self.i_hcn, :, :]                  # (n_channels, nz, num_basis)
-        T_los = self.T_e_profile[self.i_hcn, :]              # (n_channels, nz)
+        psi_n_los = self.psi_n[self.i_hcn, :]              # (n_channels, nz)
 
         H_n_los = np.divide(
-            H_p_los, T_los[..., np.newaxis],
+            H_p_los, psi_n_los[..., np.newaxis],
             out=np.zeros_like(H_p_los),
-            where=T_los[..., np.newaxis] > 0
+            where=psi_n_los[..., np.newaxis] > 0
         )
 
         row = H_n_los.sum(axis=1)                          # d(sum_z n_z)/dU, per channel
 
         var_n_line = np.einsum('ki,ij,kj->k', row, self.cov_u, row)
 
-        return self.grid.dz / 5 * np.sqrt(var_n_line)
+        return np.abs(self.C * self.grid.dz / 2 / self.snapshot['Te_spitzer'] / self.hcn_chord_length) * np.sqrt(var_n_line)
     
     def cal_Te_profile(self, psi_n):
         # T(psi_n), peaking at the axis (psi_n = 1) and vanishing at the edge
