@@ -954,30 +954,22 @@ class EFIT:
 
         return line_integrated
 
-    def cal_sigma_density(self): 
-        #TODO: this can be added to _record_quantites but not yet necessary
-        return np.divide(
-            self.sigma_pressure, self.T_profile, 
-            out=np.zeros_like(self.grid.R),
-            where=(self.T_profile > 0)
-            )
-
     def cal_n_line_SEM(self):
         #TODO: put 5 as len_los in hcn
         if self.cov_u is None:
             return np.full(len(self.i_hcn), np.inf)
 
         # Density at every grid point is a linear function of the same fitted
-        # coefficients U (n = P(U)/T_profile, T_profile fixed), so points along
+        # coefficients U (n = P(U)/T_e_profile, T_e_profile fixed), so points along
         # one line of sight are NOT independent -- they all move together as U
         # moves. Summing per-pixel variances (as if independent) ignores that
         # shared dependence. Instead, build the row d(n_line)/dU directly --
-        # same construction as the pressure Jacobian, divided by T_profile and
+        # same construction as the pressure Jacobian, divided by T_e_profile and
         # summed along each chord -- and propagate cov_u through THAT, which
         # captures the full point-to-point covariance automatically.
         H_p = self.plasma.calc_pressure_jacobian().reshape(self.grid.nr, self.grid.nz, -1)
         H_p_los = H_p[self.i_hcn, :, :]                  # (n_channels, nz, num_basis)
-        T_los = self.T_profile[self.i_hcn, :]              # (n_channels, nz)
+        T_los = self.T_e_profile[self.i_hcn, :]              # (n_channels, nz)
 
         H_n_los = np.divide(
             H_p_los, T_los[..., np.newaxis],
@@ -997,9 +989,9 @@ class EFIT:
         Te_spitzer = self.snapshot["Te_spitzer"]
 
         inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
-        self.T_profile = np.where(inside_plasma, 2 * Te_spitzer * psi_n, 0.0)
+        self.T_e_profile = np.where(inside_plasma, 2 * Te_spitzer * psi_n, 0.0)
 
-        return self.T_profile
+        return self.T_e_profile
 
     def cal_n_e_profile(self):
         constant = self.C/(2*self.snapshot['Te_spitzer']*self.hcn_chord_length)
