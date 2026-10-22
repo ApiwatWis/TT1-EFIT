@@ -192,6 +192,10 @@ class EFIT:
         self.Te_T = 4.248
         # fraction assumption to convert n to ne
         self.ne_n = 3.622
+        # 1/(c_n*c_T)
+        self.C = 0.06941070254630827
+
+        self.hcn_chord_length = 0.8
 
     def set_sigma(self,sigma, print_weights=False):
         (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
@@ -721,16 +725,6 @@ class EFIT:
                 if name in shot: del shot[name]
                 shot.create_dataset(name, data=np.asarray(values))
 
-
-    def _calc_unscaled_ne3(self):
-        constant = 1/(2*self.snapshot['Te_spitzer']*0.8)
-        profile = np.divide(
-            self.plasma_pressure, self.psi_n,
-            out=np.zeros_like(self.grid.R),
-            where=self.psi_n > 0
-        )
-        return constant * self.cal_line_integrated(profile)[-1]
-    
     def series_reconstruction(
             self, 
             t1=None, t2=None,
@@ -880,6 +874,16 @@ class EFIT:
 
         return combined_hist
 
+    def cal_n_e_line_average(self):
+        constant = self.C/(2*self.snapshot['Te_spitzer']*self.hcn_chord_length)
+        profile = np.divide(
+            self.plasma_pressure, self.psi_n,
+            out=np.zeros_like(self.grid.R),
+            where=self.psi_n > 0
+        )
+
+        return constant * self.cal_line_integrated(profile)
+
     def _record_quantities(self, reconstruction_history):
         # region --- Helper functions ---
         def _cal_axis():
@@ -943,7 +947,7 @@ class EFIT:
 
         # --- record data at hcn channels ---
         self.density_profile = self.cal_density_profile()
-        self.n_line = self.cal_line_integrated(self.density_profile)
+        self.n_line = self.cal_n_e_line_average()
         self.n_line_SEM = self.cal_n_line_SEM()
 
         return
