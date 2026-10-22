@@ -734,6 +734,7 @@ class EFIT:
         if t1 == None or t2 == None:
             self.t1, self.t2 = self.tt1.get_discharge_time()
             time_series = np.arange(self.t1,self.t2,time_step)
+            self.time_series = time_series
 
         else:
             self.t1 = t1
