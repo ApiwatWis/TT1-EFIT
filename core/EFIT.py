@@ -189,9 +189,9 @@ class EFIT:
         # --- fraction conversion for HCN validation ---
 
         # fraction assumption to convert Te to T
-        self.Te_T = 1.374
+        self.Te_T = 4.248
         # fraction assumption to convert n to ne
-        self.ne_n = 1.783
+        self.ne_n = 3.622
 
     def set_sigma(self,sigma, print_weights=False):
         (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
@@ -721,6 +721,16 @@ class EFIT:
                 if name in shot: del shot[name]
                 shot.create_dataset(name, data=np.asarray(values))
 
+
+    def _calc_unscaled_ne3(self):
+        constant = 1/(2*self.snapshot['Te_spitzer']*0.8)
+        profile = np.divide(
+            self.plasma_pressure, self.psi_n,
+            out=np.zeros_like(self.grid.R),
+            where=self.psi_n > 0
+        )
+        return constant * self.cal_line_integrated(profile)[-1]
+    
     def series_reconstruction(
             self, 
             t1=None, t2=None,
@@ -767,6 +777,7 @@ class EFIT:
         plasma_signal = np.empty_like(opt_signal)
         n_line_signal = np.empty((len(time_series), len(self.i_hcn)*2))
 
+        self.ne3_unscaled = np.empty(len(time_series))
         # reconstruction time loop
         prev_R, prev_Z = 0.65, 0.0
         for i, t in enumerate(tqdm(time_series, desc=f'shot: {self.tt1.shot}')):
@@ -799,7 +810,8 @@ class EFIT:
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
             n_line_signal[i] = np.concatenate((self.n_line, self.n_line_SEM))
-            
+
+            self.ne3_unscaled[i] = self._calc_unscaled_ne3()
             self.J_phi_scaled_init = self.J_phi_scaled
 
         # convert signal to dict
