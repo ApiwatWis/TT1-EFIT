@@ -771,7 +771,6 @@ class EFIT:
         plasma_signal = np.empty_like(opt_signal)
         n_line_signal = np.empty((len(time_series), len(self.i_hcn)*2))
 
-        self.ne3_unscaled = np.empty(len(time_series))
         # reconstruction time loop
         prev_R, prev_Z = 0.65, 0.0
         for i, t in enumerate(tqdm(time_series, desc=f'shot: {self.tt1.shot}')):
@@ -805,7 +804,6 @@ class EFIT:
             plasma_signal[i] = self.plasma.b_vector
             n_line_signal[i] = np.concatenate((self.n_line, self.n_line_SEM))
 
-            self.ne3_unscaled[i] = self._calc_unscaled_ne3()
             self.J_phi_scaled_init = self.J_phi_scaled
 
         # convert signal to dict
