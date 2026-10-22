@@ -876,13 +876,13 @@ class EFIT:
 
     def cal_n_e_line_average(self):
         constant = self.C/(2*self.snapshot['Te_spitzer']*self.hcn_chord_length)
-        profile = np.divide(
+        n_e_profile = np.divide(
             self.plasma_pressure, self.psi_n,
             out=np.zeros_like(self.grid.R),
             where=self.psi_n > 0
         )
 
-        return constant * self.cal_line_integrated(profile)
+        return self.cal_line_integrated(constant * n_e_profile)
 
     def _record_quantities(self, reconstruction_history):
         # region --- Helper functions ---
@@ -997,13 +997,13 @@ class EFIT:
 
         return self.grid.dz / 5 * np.sqrt(var_n_line)
     
-    def cal_T_profile(self, psi_n):
+    def cal_Te_profile(self, psi_n):
         # T(psi_n), peaking at the axis (psi_n = 1) and vanishing at the edge
         # (psi_n = 0), matching this codebase's psi_n convention.
         Te_spitzer = self.snapshot["Te_spitzer"]
 
         inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
-        self.T_profile = np.where(inside_plasma, self.Te_T * 2 * Te_spitzer * psi_n, 0.0)
+        self.T_profile = np.where(inside_plasma, 2 * Te_spitzer * psi_n, 0.0)
 
         return self.T_profile
 
@@ -1014,7 +1014,8 @@ class EFIT:
             out=np.zeros_like(self.plasma_pressure),
             where=T_profile > 0
         )
-        return n * self.ne_n**-1           
+        return n * self.ne_n**-1      
+         
     def step_reconstruction(
         self,
         time,
