@@ -875,14 +875,8 @@ class EFIT:
         return combined_hist
 
     def cal_n_e_line_average(self):
-        constant = self.C/(2*self.snapshot['Te_spitzer']*self.hcn_chord_length)
-        n_e_profile = np.divide(
-            self.plasma_pressure, self.psi_n,
-            out=np.zeros_like(self.grid.R),
-            where=self.psi_n > 0
-        )
-
-        return self.cal_line_integrated(constant * n_e_profile)
+        n_e_profile = self.cal_n_e_profile()
+        return self.cal_line_integrated(n_e_profile)
 
     def _record_quantities(self, reconstruction_history):
         # region --- Helper functions ---
@@ -946,7 +940,7 @@ class EFIT:
         self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
 
         # --- record data at hcn channels ---
-        self.density_profile = self.cal_density_profile()
+        self.density_profile = self.cal_n_e_profile()
         self.n_line = self.cal_n_e_line_average()
         self.n_line_SEM = self.cal_n_line_SEM()
 
@@ -1007,14 +1001,14 @@ class EFIT:
 
         return self.T_profile
 
-    def cal_density_profile(self):
-        T_profile = self.cal_T_profile(self.psi_n)
-        n = np.divide(
-            self.plasma_pressure, T_profile,
-            out=np.zeros_like(self.plasma_pressure),
-            where=T_profile > 0
+    def cal_n_e_profile(self):
+        constant = self.C/(2*self.snapshot['Te_spitzer']*self.hcn_chord_length)
+        n_e_profile = constant * np.divide(
+            self.plasma_pressure, self.psi_n,
+            out=np.zeros_like(self.grid.R),
+            where=self.psi_n > 0
         )
-        return n * self.ne_n**-1      
+        return n_e_profile
          
     def step_reconstruction(
         self,
