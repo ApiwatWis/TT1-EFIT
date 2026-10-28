@@ -156,9 +156,11 @@ class EquilibriumPage(QWidget):
         """
         self.solver = solver
         # --- setup automatic weights ---
-        self.solver.set_sigma(
-            calc_sigma_preshot(self.solver)[0]
-        )
+        sigma = calc_sigma_preshot(self.solver)[0]
+        sigma = [i for i in sigma]
+        sigma[-2] *= 100.0 # scale weights of all GBPN
+        sigma[-1] *= np.inf # scale weight of Ip
+        self.solver.set_sigma(sigma, print_weights=True)
 
         self.solver.step_reconstruction(float(time_edit))
 
