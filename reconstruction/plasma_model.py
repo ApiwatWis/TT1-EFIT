@@ -8,9 +8,13 @@ class PlasmaModel:
     """
     Handles the physics of the plasma current density for Grad-Shafranov.
     """
-    def __init__(self, grid, mu0=4*np.pi*1e-7):
+    def __init__(self, grid, mu0=4*np.pi*1e-7, R_center_vessel=0.65, tf_turns=40, tf_coils_n=16):
         self.mu0 = mu0
         self.grid = grid
+        # --- toroidal-field machine parameters (used for the vacuum g = R*B_phi) ---
+        self.R_center_vessel = R_center_vessel
+        self.tf_turns = tf_turns        # turns per TF coil
+        self.tf_coils_n = tf_coils_n    # number of TF coils
         self.eV_J = 1.60218e-19
 
         # --- Define basis functions ---
@@ -405,12 +409,67 @@ class PlasmaModel:
 
         return b_vector
 
+    def calc_bcentr(self, It):
+        """
+        Vacuum toroidal field at R_center_vessel from the TF coil current It
+        (moved here from EFIT._cal_bcentr).
+        """
+        return self.mu0 / 2 / np.pi * It / self.R_center_vessel * self.tf_turns * self.tf_coils_n
+
+    def calc_g_vac(self, It):
+        """
+        Vacuum g = R * B_phi, the value of g at psi_n = 0 (edge). Independent of psi.
+        """
+        return self.calc_bcentr(It) * self.R_center_vessel
+
+    def calc_toroidal_integral(self, psi_n):
+        """
+        Integral of the toroidal basis functions, int_0^psi_n mu0 * phi_i(R=1, psi) dpsi,
+        one entry per toroidal basis function. Shared by the fpol calculation (EFIT) and the
+        g constraint rows, so the two cannot drift apart:
+            g^2(psi_n) = g_vac^2 - 2 * delta_psi * sum_i beta_i * integral_i
+        """
+        return np.array([
+            quad(
+                lambda psi: self.toroidal_basis[i](1, psi) * self.mu0,
+                0, psi_n
+            )[0] for i in range(self.num_toroidal_basis)
+        ])
+
+    def _build_g_rows(self, psi_n, r_idx, g, sigma_g, It):
+        """
+        Weighted least-squares rows for a weak constraint on g at midplane points
+        (r_idx, nz//2). g^2 is affine in beta (alpha columns are zero):
+            g^2 - g_vac^2 = -2 * delta_psi * sum_i beta_i * int_0^psi_n mu0 * phi_i dpsi
+        Each row and target is divided by sigma_{g^2} = 2 * g * sigma_g.
+        Points outside the plasma (psi_n <= 0 or > 1) carry no information and are dropped.
+        """
+        r_idx = np.atleast_1d(r_idx)
+        g = np.atleast_1d(g).astype(float)
+        if r_idx.shape != g.shape:
+            raise ValueError("g_constraint: 'r_idx' and 'g' must have the same shape")
+        sigma_g = np.broadcast_to(np.asarray(sigma_g, dtype=float), g.shape)
+
+        psi_pts = psi_n[r_idx, self.grid.nz // 2]
+        inside = (psi_pts > 0.0) & (psi_pts <= 1.0)
+        psi_pts, g, sigma_g = psi_pts[inside], g[inside], sigma_g[inside]
+
+        A_g = np.zeros((len(psi_pts), self.num_basis))
+        for k, psi_k in enumerate(psi_pts):
+            A_g[k, self.num_pressure_basis:] = -2 * self.delta_psi * self.calc_toroidal_integral(psi_k)
+
+        d = g**2 - self.calc_g_vac(It)**2
+        sigma_g2 = 2 * g * sigma_g
+
+        return A_g / sigma_g2[:, None], d / sigma_g2
+
     def optimize_parameters(self, 
         psi_n, exp_Ip, 
         flux_measured, tangent_measured, normal_measured,
         vac_flux, vac_tangent, vac_normal,
         G_flux, G_bprobe, 
         noise_flux=1.0, noise_tangent=1.0, noise_normal=1.0, noise_Ip=1.0, 
+        g_constraint=None,
         ):
         """
         Optimizes the free profile parameters using weighted least-squares with
@@ -427,6 +486,12 @@ class PlasmaModel:
         :param noise_flux: Estimated uncertainty for flux loops [Webers]
         :param noise_tangent: Estimated uncertainty for B-probes [Tesla]
         :param noise_Ip: Estimated uncertainty for total plasma current [Amperes]
+        :param g_constraint: None (default, behavior unchanged) or a dict describing a weak
+                             (weighted) constraint on g = R*B_phi along the midplane row nz//2:
+                               'r_idx'   : radial grid indices of the constrained points
+                               'g'       : target g = R*B_phi at those points [T m]
+                               'sigma_g' : uncertainty of the target g (scalar or array) [T m]
+                               'It'      : TF coil current used for the vacuum g
         :return: Dictionary containing the optimized basis-function coefficients.
         """
         if len(np.diag(self.L)) != self.num_basis:
@@ -464,10 +529,18 @@ class PlasmaModel:
         b_weighted = b_vector * w_total
         self.A_weighted, self.b_weighted = A_weighted, b_weighted
         
+        # 5b. Weak g constraint rows (soft rows weighted by 1/sigma, like the diagnostics).
+        # Kept out of A_weighted/b_weighted so those keep their per-diagnostic row layout.
+        if g_constraint is not None:
+            A_g, b_g = self._build_g_rows(psi_n, **g_constraint)
+        else:
+            A_g, b_g = np.empty((0, self.num_basis)), np.empty(0)
+        self.A_g, self.b_g = A_g, b_g
+
         # 6. Tikhonov Regularization (Ridge Pen=E[δψδψT]=μ02​GΣJ​GT.​alty) to prevent overfitting and improve stability
         # lambda_reg controls the strength of the penalty.     
-        A_reg = np.vstack([A_weighted, self.lambda_reg * self.L])
-        b_reg = np.concatenate([b_weighted, np.zeros(self.num_basis)])
+        A_reg = np.vstack([A_weighted, A_g, self.lambda_reg * self.L])
+        b_reg = np.concatenate([b_weighted, b_g, np.zeros(self.num_basis)])
 
         self.A_reg, self.b_reg = A_reg, b_reg
 

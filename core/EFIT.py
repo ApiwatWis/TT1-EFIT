@@ -7,7 +7,6 @@ import pickle
 
 import h5py
 from scipy import interpolate as interp
-from scipy.integrate import quad
 from matplotlib.path import Path
 from typing import Callable
 from freeqdsk import geqdsk
@@ -75,7 +74,6 @@ class EFIT:
 
         # plasma density profile
         self.plasma_current_density_profile: Callable = self.default_plasma_current_density_profile
-        self.psi_init = None
 
         # Machine parameters
         self.R_center_vessel: float = 0.65
@@ -88,7 +86,7 @@ class EFIT:
 
 
         ### instantiate required classes for calculation ###
-        self.plasma = PlasmaModel(self.grid)
+        self.plasma = PlasmaModel(self.grid, R_center_vessel=self.R_center_vessel)
         self.gm = GreenMatrixGenerator()
         self.newton_solver = NewtonExtremum(
             psi=np.zeros((self.grid.nr, self.grid.nz)),
@@ -96,6 +94,10 @@ class EFIT:
         )
 
         ### EFIT parameters ###
+
+        # weak constraint on g = R*B_phi along the midplane row (None = disabled). dict with keys
+        # 'r_idx', 'g', 'sigma_g' (see PlasmaModel.optimize_parameters); 'It' is added automatically
+        self.g_constraint: dict | None = None
 
         # optmization parameters
         self.max_iterations: int = 50
@@ -499,12 +501,8 @@ class EFIT:
         # normalize using total flux
         return self.plasma.calc_normalized_flux(self.psi_total, self.psi_axis, self.psi_edge), self.psi_axis, self.psi_edge
 
-    def cal_psi_edge(self, psi_total=None):
-
-        if psi_total is None:
-            psi_total = self.psi_total
-
-        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), psi_total)
+    def cal_psi_edge(self):
+        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_total)
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
         self.psi_edge = np.min(psi_at_limiter)  
         return self.psi_edge
@@ -555,6 +553,10 @@ class EFIT:
         exp_normal = np.array(self.snapshot["b_normal"])[self.probe_indices]
         exp_Ip = self.snapshot["Ip"][0]
 
+        g_constraint = None
+        if self.g_constraint is not None:
+            g_constraint = {**self.g_constraint, 'It': self.snapshot["It"]}
+
         # --- Picard Optimization ---
 
         # dictionary to store optmization history
@@ -562,15 +564,18 @@ class EFIT:
         def append_dict_helper(key, value):
             if key not in history_dict: history_dict[key] = [value]
             else: history_dict[key].append(value)
-
-        if self.psi_init is None:
-            psi_plasma = self.plasma.calc_plasma_flux(self.J_phi_scaled_init, self.G_plasma_matrix)
-        else:
-            psi_plasma = self.psi_init
+        
+        psi_plasma = self.plasma.calc_plasma_flux(self.J_phi_scaled_init, self.G_plasma_matrix)
 
         # superposition the vacuum flux and plasma flux
         self.psi_i_plasma = psi_plasma
-        self.psi_init = psi_plasma.copy()
+
+        if not hasattr(self, 'psi_init'):
+            self.psi_init = self.psi_i_plasma.copy()
+        elif self.psi_init is None:
+            self.psi_init = self.psi_i_plasma.copy()
+
+        self.psi_init_plasma = psi_plasma
 
         prev_delta_psi = np.inf
         for iteration in range(self.max_iterations):
@@ -589,6 +594,8 @@ class EFIT:
                 # --- noise values ----
                 noise_flux=self.noise_flux(exp_flux), noise_tangent=self.noise_tangent(exp_tangent), 
                 noise_normal=self.noise_normal(exp_normal), noise_Ip=self.noise_Ip(exp_Ip),
+                # --- optional weak g constraint ---
+                g_constraint=g_constraint,
             )
 
 
@@ -1033,20 +1040,13 @@ class EFIT:
         rbdry, zbdry = pts[mask,0], pts[mask,1]
         return rbdry, zbdry
 
-    def _cal_bcentr(self): return self.plasma.mu0 /2/np.pi * self.snapshot["It"] / self.R_center_vessel * 40 * 16 # tf_turns * tf_coils_n TODO: add attribute directly to TT1Machine
-
     def _cal_fpol_element(self, psi_n):
-        integral = np.array([
-            quad(
-                lambda psi: self.plasma.toroidal_basis[i](1, psi) * self.plasma.mu0,
-                0, psi_n
-            )[0] for i in range(self.plasma.num_toroidal_basis)
-        ])
+        integral = self.plasma.calc_toroidal_integral(psi_n)
 
         g = np.sqrt(
             -2*self.plasma.delta_psi* 
             np.dot(self.plasma.U[self.plasma.num_pressure_basis:], integral) +
-            (self._cal_bcentr() * self.R_center_vessel)**2
+            self.plasma.calc_g_vac(self.snapshot["It"])**2
         )
 
         return g
@@ -1125,7 +1125,7 @@ class EFIT:
             zmagx=self.Z_axis,                        # Magnetic axis Z [m]
             simagx=psi_axis,                         # Flux at magnetic axis         
             sibdry=psi_edge,                     # Flux at plasma boundary
-            bcentr=self._cal_bcentr(),                            # Vacuum B_phi at rcentr
+            bcentr=self.plasma.calc_bcentr(self.snapshot["It"]),                            # Vacuum B_phi at rcentr
             cpasma=self.snapshot['Ip'][0],            # Plasma current [A]
             fpol=fpol,                                # F(psi) = R * B_phi
             pres=pres,                                # Pressure p(psi)
