@@ -74,6 +74,7 @@ class EFIT:
 
         # plasma density profile
         self.plasma_current_density_profile: Callable = self.default_plasma_current_density_profile
+        self.psi_init = None
 
         # Machine parameters
         self.R_center_vessel: float = 0.65
@@ -501,7 +502,9 @@ class EFIT:
         # normalize using total flux
         return self.plasma.calc_normalized_flux(self.psi_total, self.psi_axis, self.psi_edge), self.psi_axis, self.psi_edge
 
-    def cal_psi_edge(self):
+    def cal_psi_edge(self, psi_total = None):
+        psi_total = self.psi_total if psi_total is None else psi_total
+
         psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_total)
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
         self.psi_edge = np.min(psi_at_limiter)  
@@ -564,18 +567,15 @@ class EFIT:
         def append_dict_helper(key, value):
             if key not in history_dict: history_dict[key] = [value]
             else: history_dict[key].append(value)
-        
-        psi_plasma = self.plasma.calc_plasma_flux(self.J_phi_scaled_init, self.G_plasma_matrix)
+
+        if self.psi_init is None:
+            psi_plasma = self.plasma.calc_plasma_flux(self.J_phi_scaled_init, self.G_plasma_matrix)
+            self.psi_init = psi_plasma
+        else:
+            psi_plasma = self.psi_init
 
         # superposition the vacuum flux and plasma flux
         self.psi_i_plasma = psi_plasma
-
-        if not hasattr(self, 'psi_init'):
-            self.psi_init = self.psi_i_plasma.copy()
-        elif self.psi_init is None:
-            self.psi_init = self.psi_i_plasma.copy()
-
-        self.psi_init_plasma = psi_plasma
 
         prev_delta_psi = np.inf
         for iteration in range(self.max_iterations):
