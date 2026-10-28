@@ -562,6 +562,12 @@ class EFIT:
 
         # superposition the vacuum flux and plasma flux
         self.psi_i_plasma = psi_plasma
+
+        if not hasattr(self, 'psi_init'):
+            self.psi_init = self.psi_i_plasma.copy()
+        elif self.psi_init is None:
+            self.psi_init = self.psi_i_plasma.copy()
+
         self.psi_init_plasma = psi_plasma
 
         prev_delta_psi = np.inf
@@ -1151,7 +1157,7 @@ class EFIT:
         return
 
     ### Plotting functions ###
-    def draw_contourf(self, value, contour_label='', ax=None): 
+    def draw_contourf(self, value, contour_label='', ax=None, draw_LCFS = True): 
 
         if ax == None: _, ax = plt.subplots(1,1,figsize=(8,6))
     
@@ -1167,7 +1173,8 @@ class EFIT:
         # Magnetic axis marker
         # -------------------------------------------------
     
-        ax.plot(self.R_axis, self.Z_axis, marker='x', color='white', markersize=12)
+        if draw_LCFS:
+            ax.plot(self.R_axis, self.Z_axis, marker='x', color='white', markersize=12)
     
         # -------------------------------------------------
         # Limiters
@@ -1185,10 +1192,11 @@ class EFIT:
             if len(ves.r) > 0 and len(ves.z) > 0:
                 ax.plot(ves.r, ves.z, '-', color='grey', linewidth=2, label=ves.name if i == 0 else "")
 
-        # LCFS
-        ax.contour(self.grid.R, self.grid.Z, self.psi_total, levels=[self.psi_edge], 
-                colors='white', linewidths=1, linestyles='--')
-    
+        if draw_LCFS:
+            # LCFS
+            ax.contour(self.grid.R, self.grid.Z, self.psi_total, levels=[self.psi_edge], 
+                    colors='white', linewidths=1, linestyles='--')
+        
         ax.set_aspect("equal")
         ax.tick_params(labelsize=8)
     
