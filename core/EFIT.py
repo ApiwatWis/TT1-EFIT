@@ -505,7 +505,7 @@ class EFIT:
     def cal_psi_edge(self, psi_total = None):
         psi_total = self.psi_total if psi_total is None else psi_total
 
-        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), self.psi_total)
+        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), psi_total)
         psi_at_limiter = psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z))    
         self.psi_edge = np.min(psi_at_limiter)  
         return self.psi_edge
