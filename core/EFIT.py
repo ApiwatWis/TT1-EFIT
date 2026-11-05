@@ -570,9 +570,9 @@ class EFIT:
 
         if self.psi_init is None:
             psi_plasma = self.plasma.calc_plasma_flux(self.J_phi_scaled_init, self.G_plasma_matrix)
-            self.psi_init = psi_plasma
+            self.psi_init = psi_plasma.copy()
         else:
-            psi_plasma = self.psi_init
+            psi_plasma = self.psi_init.copy()
 
         # superposition the vacuum flux and plasma flux
         self.psi_i_plasma = psi_plasma
@@ -789,6 +789,7 @@ class EFIT:
         # reconstruction time loop
         prev_R, prev_Z = 0.65, 0.0
         for i, t in enumerate(tqdm(time_series, desc=f'shot: {self.tt1.shot}')):
+            self.psi_init = None
             self.update_params(new_time=t)
 
             if not self.axis_in_vessel(prev_R, prev_Z):
