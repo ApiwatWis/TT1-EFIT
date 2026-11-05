@@ -279,7 +279,9 @@ class TT1Machine:
             db_entry.close()
 
         except Exception as e:
-            print(f"An error occurred while loading discharge data: {e}")
+            raise RuntimeError(
+                f"Failed to load discharge data for shot {self.shot}, run {self.run}: {e}"
+            ) from e
 
     def _build_interp_cache(self):
         """Build interpolation functions once."""
