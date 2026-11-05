@@ -874,6 +874,7 @@ class EFIT:
         self.J_phi_scaled_init = self.J_phi_scaled
 
         # Stage 2: first-order
+        self.psi_init = None
         set_basis_and_regularization(
             n_pressure=1, n_toroidal=1, L=np.diag(np.ones(2)), lambda_reg=0
         )
