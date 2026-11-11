@@ -923,10 +923,7 @@ class EFIT:
 
         self.plasma_pressure = self.plasma.calc_plasma_pressure()
 
-        self.beta = self.plasma.calc_beta_poloidal(
-            self.plasma_pressure,
-            self.snapshot['Ip'][0], self.a_minor
-            )
+        self.cal_beta_p()
 
         # --- record uncertainties of quantities
         try:
@@ -1158,6 +1155,21 @@ class EFIT:
                 time=int(round(self._current_time * 1000)),
                 )
         
+        return
+
+    ### Shafranov parameter ###
+    def cal_beta_p(self):
+        '''
+        Calculate beta poloidal 
+        βₚ = ⟨P⟩ / (B_θ² / (2μ₀))
+        '''
+
+        self.beta = self.plasma.calc_beta_poloidal(
+            self.plasma_pressure,
+            self.snapshot['Ip'][0],
+            self.a_minor
+        )
+
         return
 
     ### Plotting functions ###
