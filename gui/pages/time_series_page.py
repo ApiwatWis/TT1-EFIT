@@ -31,6 +31,9 @@ DISPLACEMENT_SIGNALS = (
     "a_minor",
     "J_Rc",
     "J_Zc",
+    "beta",
+    "li",
+    "Shafranov Lambda"
 )
 
 DIAGNOSTIC_SIGNALS = (
