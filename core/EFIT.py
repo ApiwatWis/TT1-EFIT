@@ -814,7 +814,7 @@ class EFIT:
             plasma_disp[i] = [
                 self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, 
                 self.J_Rc, self.J_Zc, self.J_Rc_err, self.J_Zc_err,
-                self.beta
+                self.beta, self.li
             ]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
@@ -924,6 +924,7 @@ class EFIT:
         self.plasma_pressure = self.plasma.calc_plasma_pressure()
 
         self.cal_beta_p()
+        self.cal_li()
 
         # --- record uncertainties of quantities
         try:
@@ -1170,7 +1171,7 @@ class EFIT:
             self.a_minor
         )
 
-        return
+        return self.beta
 
     def cal_li(self):
         '''
@@ -1184,9 +1185,19 @@ class EFIT:
             self.R_axis
         )
 
-        return
+        return self.li
 
-    
+    def cal_Lambda(self):
+        '''
+        Calculate Shafranov shift parameter
+        Λ = βₚ + lᵢ/2
+        '''
+        if (not hasattr(self, 'beta')) or (not hasattr(self, 'li')):
+            raise ValueError('EFIT is missing EFIT.beta or EFIT.li. Run reconstruction first!')
+
+        self.Lambda = self.beta + self.li/2
+        return self.Lambda
+
     ### Plotting functions ###
     def draw_contourf(self, value, contour_label='', ax=None, draw_LCFS = True): 
 
