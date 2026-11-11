@@ -304,6 +304,25 @@ class PlasmaModel:
 
         return beta_poloidal * self.eV_J
 
+    #TODO: keep inside_plasma as attribute => prevent psi_n argument
+    def calc_internal_inductance(self, psi, psi_n, Ip, R0):
+        '''
+        In axisymmetric along toroidal direction, internal inductance
+        
+        l_i = (4π / (R₀ μ₀² Iₚ²)) ∫_P |∇ψ|² dA        
+        '''
+        constant = (4 * np.pi ) / (R0 * self.mu0**2 * Ip**2)
+
+        dA = self.grid.dr * self.grid.dz
+
+        dpsi_dR, dpsi_dZ = np.gradient(psi, self.grid.r_1d, self.grid.z_1d)
+        grad_psi2 = dpsi_dR**2 + dpsi_dZ**2
+
+        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
+        integral = np.sum(grad_psi2[inside_plasma]) * dA
+
+        return constant * integral
+
     def _setup_weights(self, 
             flux_measured, tangent_measured, normal_measured, 
             noise_flux, noise_tangent, noise_normal, noise_Ip
