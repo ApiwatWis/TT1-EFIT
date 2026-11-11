@@ -766,7 +766,7 @@ class EFIT:
             'R_err', 'Z_err',
             'J_Rc', 'J_Zc',
             'J_Rc_err', 'J_Zc_err',
-            'beta', 'li'
+            'beta', 'li', 'Shafranov Lambda'
         ]
 
         signal_names = [
@@ -814,7 +814,7 @@ class EFIT:
             plasma_disp[i] = [
                 self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, 
                 self.J_Rc, self.J_Zc, self.J_Rc_err, self.J_Zc_err,
-                self.beta, self.li
+                self.beta, self.li, self.Lambda
             ]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
@@ -925,6 +925,7 @@ class EFIT:
 
         self.cal_beta_p()
         self.cal_li()
+        self.cal_Lambda()
 
         # --- record uncertainties of quantities
         try:
