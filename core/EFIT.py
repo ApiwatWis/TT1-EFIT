@@ -1172,6 +1172,21 @@ class EFIT:
 
         return
 
+    def cal_li(self):
+        '''
+        Calculate internal inductance 
+        li = (4π / (R₀ μ₀² Iₚ²)) ∫_P |∇ψ|² dA
+        '''
+
+        self.li = self.plasma.calc_internal_inductance(
+            self.psi_i_plasma, self.psi_n,
+            self.snapshot['Ip'][0],
+            self.R_axis
+        )
+
+        return
+
+    
     ### Plotting functions ###
     def draw_contourf(self, value, contour_label='', ax=None, draw_LCFS = True): 
 
