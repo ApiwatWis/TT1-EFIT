@@ -766,7 +766,7 @@ class EFIT:
             'R_err', 'Z_err',
             'J_Rc', 'J_Zc',
             'J_Rc_err', 'J_Zc_err',
-            'beta',
+            'beta', 'li'
         ]
 
         signal_names = [
