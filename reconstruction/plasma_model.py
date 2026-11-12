@@ -83,7 +83,12 @@ class PlasmaModel:
             return np.ones_like(psi_total) * 2.0  # Treat everything as vacuum
 
         psi_n = (psi_edge - psi_total) / (psi_edge - psi_axis)
+
         self.psi_n = psi_n
+
+        # set inside plasma attribute
+        self.inside_plasma = (self.psi_n >= 0.0) & (self.psi_n <= 1.0)
+
         self.delta_psi = psi_edge - psi_axis
         return psi_n
 
@@ -171,16 +176,13 @@ class PlasmaModel:
         :param beta1, beta2: 1st and 2nd order poloidal current function coefficients
         :return: 2D array of toroidal current density J_phi
         """
-        
-        # Create a mask so current is strictly zero outside the plasma
-        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
-        
+                
         # Initialize an array of zeros
         J_phi = np.zeros_like(R_grid)
         
         # Extract only the coordinates inside the plasma
-        R_in = R_grid[inside_plasma]
-        psi_n_in = psi_n[inside_plasma]
+        R_in = R_grid[self.inside_plasma]
+        psi_n_in = psi_n[self.inside_plasma]
         
         # --- calculate J_phi ---
 
@@ -192,7 +194,7 @@ class PlasmaModel:
         # effect from toroidal field function (1/(mu0*R)) factor alread in basis
         toroidal_effect = np.tensordot(self.U[self.num_pressure_basis:], computed_toroidal_basis, axes=(0,0))
 
-        J_phi[inside_plasma] = pressure_effect + toroidal_effect
+        J_phi[self.inside_plasma] = pressure_effect + toroidal_effect
         
         return J_phi
 
@@ -209,10 +211,8 @@ class PlasmaModel:
     def calc_plasma_pressure(self) -> np.ndarray:
         pressure = np.zeros_like(self.psi_n)
 
-        inside_plasma = (self.psi_n >= 0.0) & (self.psi_n <= 1.0)
-
         for idx, psi_n in np.ndenumerate(self.psi_n):
-            if not inside_plasma[idx]:
+            if not self.inside_plasma[idx]:
                 continue
 
             pressure[idx] =  self._calc_pressure_element(psi_n)
@@ -239,13 +239,11 @@ class PlasmaModel:
                     [alpha1 ... alphaNp beta1 ... betaNt]
         """
 
-        inside_plasma = (self.psi_n >= 0.0) & (self.psi_n <= 1.0)
-
         H_p = np.zeros((self.psi_n.size, self.num_basis))
 
         for idx, psi_n_val in np.ndenumerate(self.psi_n):
 
-            if not inside_plasma[idx]:
+            if not self.inside_plasma[idx]:
                 continue
 
             integral = np.array([
@@ -304,7 +302,7 @@ class PlasmaModel:
 
         return beta_poloidal * self.eV_J
 
-    #TODO: keep inside_plasma as attribute => prevent psi_n argument
+    #TODO: keep self.inside_plasma as attribute => prevent psi_n argument
     def calc_internal_inductance(self, psi, psi_n, Ip, R0):
         '''
         In axisymmetric along toroidal direction, internal inductance
@@ -318,8 +316,7 @@ class PlasmaModel:
         dpsi_dR, dpsi_dZ = np.gradient(psi, self.grid.r_1d, self.grid.z_1d)
         grad_psi2 = dpsi_dR**2 + dpsi_dZ**2
 
-        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
-        integral = np.sum(grad_psi2[inside_plasma]) * dA
+        integral = np.sum(grad_psi2[self.inside_plasma]) * dA
 
         return constant * integral
 
@@ -346,18 +343,16 @@ class PlasmaModel:
         return w_total
 
     def _setup_basis_functions(self, psi_n):
-
-        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
           
-        R_in = self.grid.R[inside_plasma]
-        psi_in = psi_n[inside_plasma]
+        R_in = self.grid.R[self.inside_plasma]
+        psi_in = psi_n[self.inside_plasma]
 
         B = [
             np.zeros_like(self.grid.R) for _ in range(self.num_basis)
             ]
 
         for i in range(self.num_basis): 
-            B[i][inside_plasma] = self.all_basis[i](R_in, psi_in)
+            B[i][self.inside_plasma] = self.all_basis[i](R_in, psi_in)
 
         return B
     
@@ -513,6 +508,7 @@ class PlasmaModel:
                                'It'      : TF coil current used for the vacuum g
         :return: Dictionary containing the optimized basis-function coefficients.
         """
+
         if len(np.diag(self.L)) != self.num_basis:
             raise ValueError("Unmatching shape between L and number of basis")
 

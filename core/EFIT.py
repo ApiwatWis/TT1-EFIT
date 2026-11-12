@@ -1001,8 +1001,7 @@ class EFIT:
         # (psi_n = 0), matching this codebase's psi_n convention.
         Te_spitzer = self.snapshot["Te_spitzer"]
 
-        inside_plasma = (psi_n >= 0.0) & (psi_n <= 1.0)
-        self.T_e_profile = np.where(inside_plasma, 2 * Te_spitzer * psi_n, 0.0)
+        self.T_e_profile = np.where(self.plasma.inside_plasma, 2 * Te_spitzer * psi_n, 0.0)
 
         return self.T_e_profile
 
