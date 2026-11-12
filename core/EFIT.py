@@ -1244,6 +1244,33 @@ class EFIT:
         self.Lambda = self.beta + self.li/2
         return self.Lambda
 
+    ### External Constraint functions ###
+    def add_diagnostic_data(self, group_name:str, time: np.ndarray, data:np.ndarray):
+        '''
+        add external diagnostic data to snapshot
+
+        each row of time and data are associated as the same diagnostics.
+
+        :param group_name: diagnostic group name
+        :param time: time array of diagnostic !in seconds!
+        :param data: data array of diagnostic
+        '''
+
+        if time.shape != data.shape:
+            raise ValueError(f'Unmatching shape between time and data: \n {time.shape=}, {data.shape=}')
+
+        if group_name in self.snapshot:
+            raise ValueError(f'Diagnostic {group_name} already exist in EFIT.snapshot')
+
+        if np.ndim(time) == 1 and np.ndim(data) == 1:
+            time = time[np.newaxis, :]
+            data = data[np.newaxis, :]
+
+        self.snapshot = self.tt1._add_snapshot(group_name, time, data)
+        
+        return self.snapshot
+
+
     ### Plotting functions ###
     def draw_contourf(self, value, contour_label='', ax=None, draw_LCFS = True): 
 

@@ -338,35 +338,50 @@ class TT1Machine:
         :param FlipIVF: Whether to flip the IVF data.
         :return: A dictionary with interpolated values for PF currents, flux loops, B-probes, and plasma current.
         """
+        self.time_point = time_point
 
         self._build_interp_cache()
 
-        pf = self._interp_group("pf", time_point)
+        pf = self._interp_group("pf", self.time_point)
         if FlipIVF:
             for i, coil in enumerate(self.pf_active.coil):
                 if "vf" in coil.name.lower():
                     pf[i] *= -1
 
-        ip = self._interp_group("ip", time_point)
+        ip = self._interp_group("ip", self.time_point)
         ip = self._correct_ip_hdf(pf, ip)
 
-        snapshot = {
-            "time": time_point,
-            "time_ms": time_point * 1000,
+        self.snapshot = {
+            "time": self.time_point,
+            "time_ms": self.time_point * 1000,
             "FlipIVF": FlipIVF,
             "pf_currents": pf,
-            "flux_loops": self._interp_group("flux", time_point),
-            "voltage_loops": self._interp_group("volt", time_point),
-            "b_tangential": self._interp_group("btan", time_point),
-            "b_normal": self._interp_group("bnorm", time_point),
+            "flux_loops": self._interp_group("flux", self.time_point),
+            "voltage_loops": self._interp_group("volt", self.time_point),
+            "b_tangential": self._interp_group("btan", self.time_point),
+            "b_normal": self._interp_group("bnorm", self.time_point),
             "Ip": ip,
-            "It": self._interp_cache["it"](time_point),
-            "HCN": self._interp_group("hcn", time_point),
+            "It": self._interp_cache["it"](self.time_point),
+            "HCN": self._interp_group("hcn", self.time_point),
         }
 
-        snapshot["Te_spitzer"] = self._cal_Te(snapshot)
+        self.snapshot["Te_spitzer"] = self._cal_Te(self.snapshot)
 
-        return snapshot
+        return self.snapshot
+
+    def _add_snapshot(self, name, time, data):
+
+        self._interp_cache[name] = []
+        for t, d in zip(time, data):
+            self._interp_cache[name].append(
+                interp1d(
+                    t, d, bounds_error=False, fill_value='extrapolate'
+                )
+            )
+
+        self.snapshot[name] = self._interp_group(name, self.time_point)
+
+        return self.snapshot
 
     def _cal_Te(self, snapshot, R = 0.65, a = 0.2, ln_lambda = 17):
         # Te_spitzer may be Nan due to negative VP in case of discontinuity
