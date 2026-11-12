@@ -406,6 +406,12 @@ class PlasmaModel:
             flux_measured, tangent_measured, normal_measured, exp_Ip,
             vac_flux, vac_tangent, vac_normal
             ):
+        '''
+        Subtract vacuum signals from the measurements. 
+        
+        This is done because the coefficients of reconstructions are purely associated
+        to J_phi of the plasma
+        '''
 
         # BUG: should -1 be multiplied to everything?
         b_flux = -1 * np.array(flux_measured) - np.array(vac_flux) # psi = -poloidal_flux / 2pi

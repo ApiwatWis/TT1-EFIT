@@ -1201,7 +1201,7 @@ class EFIT:
 
         Ip = self.snapshot['Ip'][0]
         R0 = self.R_axis
-        psi = self.psi_i_plasma
+        psi = self.psi_total
         psi_n = self.psi_n
 
         def li(psi_field):
@@ -1226,7 +1226,7 @@ class EFIT:
         '''
 
         self.li = self.plasma.calc_internal_inductance(
-            self.psi_i_plasma, self.psi_n,
+            self.psi_total, self.psi_n,
             self.snapshot['Ip'][0],
             self.R_axis
         )
