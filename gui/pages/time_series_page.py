@@ -76,7 +76,13 @@ ERROR_SIGNALS = {
     "Z_axis": "Z_err",
     "J_Rc": "J_Rc_err",
     "J_Zc": "J_Zc_err",
+    "beta": "beta_err",
+    "li": "li_err",
+    "Shafranov Lambda": "Lambda_err",
 }
+
+# error-bar signals without a fixed Y range (Y limits follow value +- error)
+AUTOSCALE_ERROR_SIGNALS = ("beta", "li", "Shafranov Lambda")
 
 # EFIT stores diagnostic series under suffixed keys:
 #   solver.opt_signal[f"{name}_opt"]        -> model
@@ -890,6 +896,23 @@ class TimeSeriesPage(QWidget):
                         error_name
                     ]
                 )
+
+                if name in AUTOSCALE_ERROR_SIGNALS:
+
+                    # non-finite errors (failed covariance) -> no bar
+                    yerr_ok = np.isfinite(yerr)
+                    yerr_draw = np.where(yerr_ok, yerr, np.nan)
+                    yerr_lim = np.where(yerr_ok, yerr, 0.0)
+
+                    if np.isfinite(y).any():
+
+                        lo = np.nanmin(y - yerr_lim)
+                        hi = np.nanmax(y + yerr_lim)
+                        pad = 0.05 * (hi - lo) if hi > lo else 0.1
+
+                        ax.set_ylim(lo - pad, hi + pad)
+
+                    yerr = yerr_draw
 
                 self._update_errorbar(
                     plot_info,

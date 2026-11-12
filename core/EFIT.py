@@ -766,7 +766,8 @@ class EFIT:
             'R_err', 'Z_err',
             'J_Rc', 'J_Zc',
             'J_Rc_err', 'J_Zc_err',
-            'beta', 'li', 'Shafranov Lambda'
+            'beta', 'li', 'Shafranov Lambda',
+            'beta_err', 'li_err', 'Lambda_err'
         ]
 
         signal_names = [
@@ -814,7 +815,8 @@ class EFIT:
             plasma_disp[i] = [
                 self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, 
                 self.J_Rc, self.J_Zc, self.J_Rc_err, self.J_Zc_err,
-                self.beta, self.li, self.Lambda
+                self.beta, self.li, self.Lambda,
+                self.beta_err, self.li_err, self.Lambda_err
             ]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
@@ -936,6 +938,9 @@ class EFIT:
             self.sigma_J = _cal_J_error(cov_u, H_u)
             self.sigma_pressure = self.plasma.calc_pressure_error(cov_u)
 
+            self.beta_err = self.cal_beta_p_sigma(cov_u, self.plasma.calc_pressure_jacobian())
+            self.li_err = self.cal_li_sigma(cov_u, H_u)
+
             self.R_err, self.Z_err = self.newton_solver.location_error(self.sigma_psi)
 
 
@@ -948,8 +953,12 @@ class EFIT:
             self.sigma_pressure = self.sigma_psi.copy()
             self.cov_u = None
             self.R_err, self.Z_err = np.inf, np.inf
+            self.beta_err, self.li_err = np.inf, np.inf
 
             self.linAlGError = True
+
+        # Lambda = beta + li/2 -> simple (worst-case) sum of the uncertainties
+        self.Lambda_err = self.beta_err + self.li_err / 2
 
         self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
 
@@ -1173,6 +1182,43 @@ class EFIT:
 
         return self.beta
 
+    def cal_beta_p_sigma(self, cov_u, H_p):
+        nr, nz = self.grid.nr, self.grid.nz
+
+        g = np.array([
+            self.plasma.calc_beta_poloidal(
+                H_p[:,j].reshape(nr,nz), self.snapshot['Ip'][0], self.a_minor
+                )
+            for j in range(self.plasma.num_basis)
+        ])
+
+        return np.sqrt((max(g @ cov_u @ g, 0.0)))
+
+    def cal_li_sigma(self, cov_u, H_u):
+        nr, nz = self.grid.nr, self.grid.nz
+        dA = self.grid.dr * self.grid.dz
+        n_coeff = self.plasma.num_basis
+
+        Ip = self.snapshot['Ip'][0]
+        R0 = self.R_axis
+        psi = self.psi_i_plasma
+        psi_n = self.psi_n
+
+        def li(psi_field):
+            return self.plasma.calc_internal_inductance(psi_field, psi_n, Ip, R0)
+
+        # flux change per unit coefficient, shape (N, P)
+        G = self.G_plasma_matrix.reshape(nr * nz, nr * nz)
+        dpsi_dU = dA * G @ H_u
+
+        # l_i is quadratic in psi, so a central difference gives the exact gradient dl_i/dU_j
+        grad = np.empty(n_coeff)
+        for j in range(n_coeff):
+            d = dpsi_dU[:, j].reshape(nr, nz)
+            grad[j] = 0.5 * (li(psi + d) - li(psi - d))
+
+        return np.sqrt(max(grad @ cov_u @ grad, 0.0))
+ 
     def cal_li(self):
         '''
         Calculate internal inductance 

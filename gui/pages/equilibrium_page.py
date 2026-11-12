@@ -167,6 +167,7 @@ class EquilibriumPage(QWidget):
     def show_results(self):
         """GUI part: must run on the main thread, after run_step."""
         self.update_axis_values()
+        self.update_plasma_parameters()
         self.update_optimization_values()
         self.update_plots()
 
@@ -187,6 +188,18 @@ class EquilibriumPage(QWidget):
             self.z_axis_label.setText(f"{self.solver.Z_axis:.3f} ± {self.solver.Z_err:.3f}")
             self.a_minor_label.setText(f"{self.solver.a_minor:.3f}")
 
+    def update_plasma_parameters(self):
+
+        if self.solver is None:
+            self.beta_poloidal_label.setText("X")
+            self.li_label.setText("X")
+            self.Lambda_label.setText("X")
+
+        else:
+            self.beta_poloidal_label.setText(f"{self.solver.beta:.3f} ± {self.solver.beta_err:.3f}")
+            self.li_label.setText(f"{self.solver.li:.3f} ± {self.solver.li_err:.3f}")
+            self.Lambda_label.setText(f"{self.solver.Lambda:.3f} ± {self.solver.Lambda_err:.3f}")
+
     def update_optimization_values(self):
 
         if self.solver is None:
@@ -199,13 +212,11 @@ class EquilibriumPage(QWidget):
             delta_psi = self.solver.delta_psi_record[-1]
             residual = self.solver.residual_record[-1]
             converged = delta_psi < self.solver.tolerance
-            beta = self.solver.beta
 
             self.delta_psi_label.setText(f"{delta_psi:.3e}")
             self.convergence_label.setText("True" if converged else "False")
             self.iterations_label.setText(f"{self.solver.total_iteration}")
             self.residual_label.setText(f"{residual:.3e}")
-            self.beta_poloidal_label.setText(f"{beta:.3e}")
 
     def build_ui(self):
 
@@ -258,6 +269,21 @@ class EquilibriumPage(QWidget):
         self.update_axis_values()
 
         # -------------------------------------------------
+        # PLASMA PARAMETERS
+        # -------------------------------------------------
+        self.add_section_header(layout, "EQUILIBRIUM")
+
+        self.beta_poloidal_label = QLabel("X")
+        self.li_label = QLabel("X")
+        self.Lambda_label = QLabel("X")
+
+        self.add_item(layout, "βp", self.beta_poloidal_label)
+        self.add_item(layout, "li", self.li_label)
+        self.add_item(layout, "Λ", self.Lambda_label)
+
+        self.update_plasma_parameters()
+
+        # -------------------------------------------------
         # OPTIMIZATION
         # -------------------------------------------------
         self.add_section_header(layout, "OPTIMIZATION")
@@ -266,13 +292,11 @@ class EquilibriumPage(QWidget):
         self.convergence_label = QLabel("X")
         self.iterations_label = QLabel("X")
         self.residual_label = QLabel("X")
-        self.beta_poloidal_label = QLabel("X")
 
         self.add_item(layout, "|Δψ|", self.delta_psi_label)
         self.add_item(layout, "Convergence", self.convergence_label)
         self.add_item(layout, "# iterations", self.iterations_label)
         self.add_item(layout, "Residual", self.residual_label)
-        self.add_item(layout, "βp", self.beta_poloidal_label)
 
         self.update_optimization_values()
 
