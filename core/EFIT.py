@@ -1245,28 +1245,35 @@ class EFIT:
         return self.Lambda
 
     ### External Constraint functions ###
-    def add_diagnostic_data(self, group_name:str, time: np.ndarray, data:np.ndarray):
+    def add_snapshot(self, group_name:str, load_arr: list):
         '''
         add external diagnostic data to snapshot
 
-        each row of time and data are associated as the same diagnostics.
-
         :param group_name: diagnostic group name
-        :param time: time array of diagnostic !in seconds!
-        :param data: data array of diagnostic
+        :param load_arr: list of numpy arrays where list[i][:,0] = time in seconds and list[i][:,1] = value
         '''
-
-        if time.shape != data.shape:
-            raise ValueError(f'Unmatching shape between time and data: \n {time.shape=}, {data.shape=}')
 
         if group_name in self.snapshot:
             raise ValueError(f'Diagnostic {group_name} already exist in EFIT.snapshot')
 
-        if np.ndim(time) == 1 and np.ndim(data) == 1:
-            time = time[np.newaxis, :]
-            data = data[np.newaxis, :]
+        time_mat, data_mat = [], []
+        for load in load_arr:
 
-        self.snapshot = self.tt1._add_snapshot(group_name, time, data)
+            ndim = np.ndim(load)
+            if ndim != 2:
+                raise ValueError(f'load_arr must be of dimension 3: dim(load_arr)={ndim+1}')
+
+            time = load[:,0]
+            value = load[:,1]
+
+            time_mat.append(time)
+            data_mat.append(value)
+
+            if np.max(time > 1):
+                warnings.warn(
+                    '\033[91mmaximum time of new diagnsotic > 1s, Are you sure that the unit of time is in seconds?\033[0m'
+                )
+        self.snapshot = self.tt1._add_snapshot(group_name, time_mat, data_mat)
         
         return self.snapshot
 
