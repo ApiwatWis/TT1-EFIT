@@ -16,6 +16,7 @@ from data_io.tt1_data_handling import TT1Machine
 from core.green_matrix import GreenMatrixGenerator
 from core.equilibrium_grid import EquilibriumGrid
 from core.safety_factor import compute_q_profile, trace_surface
+from core.weight import calc_sigma_preshot
 from reconstruction.plasma_model import PlasmaModel
 from reconstruction.extremum_solver import NewtonExtremum
 
@@ -299,6 +300,13 @@ class EFIT:
             'b_normal': self._build_normal_response,
             'Ip': self._build_ip_response
         }
+
+        # setup weights
+        sigma = calc_sigma_preshot(self)[0]
+        sigma = [i for i in sigma]
+        sigma[-2] *= 100.0 # scale weights of all GBPN
+        sigma[-1] *= np.inf # scale weight of Ip
+        self.set_sigma(sigma, print_weights=False)
 
     #NOTE: the order of weights must match the order of self._diagnostic_used
     # future improvement should automate this dependency
