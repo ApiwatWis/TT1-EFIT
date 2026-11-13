@@ -26,6 +26,91 @@ class EFIT:
 
     The class's parameter <param> can be assigned directly with EFIT.<param> = <new_param>
     """
+
+    class ConstraintDiagnostic:
+        """
+        Store necessarcy information of diagnostics used to constraints
+        optimization in PlasmaModel
+        """
+
+        def __init__(self):
+            self._diagnostic_used = []
+
+            self.weights = np.array()
+
+            self._exp_signal = {}
+            self._vac_function = {}
+            self._vac_signal = {}
+
+            self._response_constructor = {}
+
+            self._num_total_diagnostic = 0
+            self._num_each_diagnostic = {}
+
+        def _add_diagnostic(
+            self, name: str, weights: np.ndarray,
+            vac_function: Callable,
+            response_constructor: Callable
+            ):
+
+            self._diagnostic_used.append(name)
+
+            self.weights = np.append(self.weights, weights)
+
+            self._vac_function[name] = vac_function
+            self._response_constructor[name] = response_constructor
+
+            num_new_diagnostic = len(weights)
+            self._num_total_diagnostic += num_new_diagnostic
+            self._num_each_diagnostic[name] = num_new_diagnostic
+
+            return
+
+        def update_signal(self, name, exp_signal):
+            self._exp_signal[name] = exp_signal
+            self._vac_signal[name] = self._vac_function[name]()
+            return
+
+
+        def print_constraint_info(self):
+            print('=' * 65)
+            print('                 EFIT CONSTRAINT INFORMATION')
+            print('=' * 65)
+
+            if not self._diagnostic_used:
+                print('No diagnostics have been added.')
+                print('=' * 65)
+                return
+
+            print(f'Total number of diagnostic types : {len(self._diagnostic_used)}')
+            print(f'Total number of constraints      : {self._num_total_diagnostic}')
+            print(f'Total number of weights          : {len(self.weights)}')
+
+            print('-' * 65)
+            print(f'{"Diagnostic":<20} {"N constraints":>15} {"N weights":>12}')
+            print('-' * 65)
+
+            for name, num_constraints in zip(
+                self._diagnostic_used,
+                self._num_each_diagnostic
+            ):
+                num_weights = len(self._exp_signal[name])
+
+                print(
+                    f'{name:<20} '
+                    f'{num_constraints:>15} '
+                    f'{num_weights:>12}'
+                )
+
+            print('-' * 65)
+
+            print(f'Weights shape : {self.weights.shape}')
+            print(f'Weights       : {self.weights}')
+
+            print('=' * 65)
+
+        
+
     # default parameters for initialization
     def default_plasma_current_density_profile(self, R, Z, R_center, Z_center, a_minor_guess=0.10):
         """
