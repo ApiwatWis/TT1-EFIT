@@ -211,8 +211,8 @@ class EFIT:
         self._response_constructor = {
             'flux_loops': self._build_flux_response,
             'b_tangential': self._build_tangential_response,
-            'b_normal': self._build_normal_respose,
-            'ip': self._build_ip_response
+            'b_normal': self._build_normal_response,
+            'Ip': self._build_ip_response
         }
 
     #NOTE: the order of weights must match the order of self._diagnostic_used
@@ -308,11 +308,13 @@ class EFIT:
     def _build_tangential_response(self, basis, probe_idx):
         return self._projection_helper(basis, probe_idx, self._tangent_projection)
 
-    def _build_normal_respose(self, basis, probe_idx):
+    def _build_normal_response(self, basis, probe_idx):
         return self._projection_helper(basis, probe_idx, self._normal_projection)
 
     ## Ip response matrix constructor ##
-    def _build_ip_response(self, basis):
+    def _build_ip_response(self, basis, *_):
+        # use polymorphism (*_) becuase PlasmaModel call it with
+        # _build_ip_response(basis, i) same as other constructors
         return np.sum(basis*self.grid.dA)
 
     ### Flux loops ###
@@ -614,7 +616,7 @@ class EFIT:
         self._exp_signal['flux_loops'] =  exp_flux
         self._exp_signal['b_tangential'] =  exp_tangent
         self._exp_signal['b_normal'] = exp_normal
-        self._exp_signal['Ip'] = np.asarray(exp_Ip)
+        self._exp_signal['Ip'] = np.asarray([exp_Ip])
 
         self._vac_signal['flux_loops'] = self.vac_loops
         self._vac_signal['b_tangential'] = self.vac_tangent
@@ -651,13 +653,10 @@ class EFIT:
 
             params = self.plasma.optimize_parameters(
                 psi_total_n, 
-                self.diagnostic_used, self._exp_signal,
-                # --- experimental values ---
-                exp_Ip, exp_flux, exp_tangent, exp_normal,
+                self.diagnostic_used,
+                self._exp_signal,
                 self._vac_signal,
-                # --- green matrices ---
-                self.G_flux, self.G_bprobe,
-                # --- weights values ----
+                self._response_constructor,
                 weights=self.weights,
                 # --- optional weak g constraint ---
                 g_constraint=g_constraint,

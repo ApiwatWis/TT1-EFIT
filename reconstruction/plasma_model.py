@@ -333,50 +333,24 @@ class PlasmaModel:
 
         return B
     
-    def _tangent_projection(self, g_br, g_bz, theta):
-        return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
-
-    def _normal_projection(self, g_br, g_bz, theta):
-        return ((-g_br * np.sin(theta)) - (g_bz * np.cos(theta)))*-1
-
     def _build_A(self,
-                w_total,
-                flux_measured, tangent_measured, 
-                G_flux, G_bprobe, 
-                dA, bases
+            num_each_diagnostic, diagnostic_used,
+            response_constructor, bases
         ):
-        
-        def _projection_helper(probe_index, projection_function):
-            theta = self.bprobe_pos[probe_index][-1]
-            A_matrix[row_idx, j] = np.sum(
-                projection_function(
-                    G_bprobe[probe_index][...,0], #g_br
-                    G_bprobe[probe_index][...,1], #g_bz
-                    theta)
-                * basis * dA
-            )
 
-            return
+        num_total_diagnostic = sum(num_each_diagnostic.values())
+        A_matrix = np.zeros((num_total_diagnostic, self.num_basis))
 
-        A_matrix = np.zeros((len(w_total), self.num_basis))
-        
         for j, basis in enumerate(bases):
             row_idx = 0
-            # Flux loop responses
-            for i in range(len(flux_measured)):
-                A_matrix[row_idx, j] = np.sum(G_flux[i] * basis * dA)
-                row_idx += 1
-            # B-probe responses
-            for i in range(len(tangent_measured)):
-                _projection_helper(i, self._tangent_projection)
-                row_idx += 1
 
-            for i in range(len(tangent_measured)):
-                _projection_helper(i, self._normal_projection)
-                row_idx += 1
-            # Total plasma current constraint
-            A_matrix[row_idx, j] = np.sum(basis * dA)
-        
+            for curr_diagnostic in diagnostic_used:
+                num_curr_diagnostic = num_each_diagnostic[curr_diagnostic]
+
+                for i in range(num_curr_diagnostic):
+                    A_matrix[row_idx,j] = response_constructor[curr_diagnostic](basis, i)
+                    row_idx += 1
+
         return A_matrix
 
     def _subtract_vacuum_signal(self, 
@@ -461,9 +435,7 @@ class PlasmaModel:
     def optimize_parameters(self, 
         psi_n: np.ndarray,
         diagnostic_used: list[str], exp_signal: dict,
-        exp_Ip, flux_measured, tangent_measured, normal_measured,
-        vac_signal,
-        G_flux, G_bprobe, 
+        vac_signal: dict, response_constructor: dict,
         weights,
         g_constraint=None,
         ):
@@ -499,10 +471,14 @@ class PlasmaModel:
         self.bases = bases
         
         # 3. Build the Response Matrix (A)
-        dA = self.grid.dr * self.grid.dz
+        num_each_diagnostic = {
+            name: len(exp_signal[name])
+            for name in diagnostic_used
+        }
+
         A_matrix = self._build_A(
-            self.w_total, flux_measured, tangent_measured,
-            G_flux, G_bprobe, dA, bases
+            num_each_diagnostic, diagnostic_used,
+            response_constructor, bases
             )
         self.A = A_matrix
             

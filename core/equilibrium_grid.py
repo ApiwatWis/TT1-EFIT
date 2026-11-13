@@ -17,6 +17,7 @@ class EquilibriumGrid:
         # Grid spacing
         self.dr = (r_max - r_min) / (nr - 1)
         self.dz = (z_max - z_min) / (nz - 1)
+        self.dA = self.dr * self.dz
         
         # 1D Coordinate Arrays (Nodes)
         self.r_1d = np.linspace(r_min, r_max, nr)
