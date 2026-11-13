@@ -208,6 +208,12 @@ class EFIT:
         # internal attributes
         self._exp_signal = {}
         self._vac_signal = {}
+        self._response_constructor = {
+            'flux_loops': self._build_flux_response,
+            'b_tangential': self._build_tangential_response,
+            'b_normal': self._build_normal_respose,
+            'ip': self._build_ip_response
+        }
 
     #NOTE: the order of weights must match the order of self._diagnostic_used
     # future improvement should automate this dependency
@@ -271,6 +277,43 @@ class EFIT:
                 for coil in self.tt1.pf_active.coil
             ]
         return self._pf_geometry
+
+    ### Functions to build response matrix in PlasmaModel ###
+
+    ## flux loops response matrix constructor ##
+    def _build_flux_response(self, basis, flux_loop_idx):
+        return np.sum(
+            self.G_flux[flux_loop_idx] * basis * self.grid.dA
+        )
+
+    ## Magnetic probes projection function ##
+
+    def _tangent_projection(self, g_br, g_bz, theta):
+        return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
+
+    def _normal_projection(self, g_br, g_bz, theta):
+        return ((-g_br * np.sin(theta)) - (g_bz * np.cos(theta)))*-1
+
+    def _projection_helper(self, basis, probe_idx, projection_function):
+        theta = self.bprobe_pos[probe_idx][-1]
+        return np.sum(
+            projection_function(
+                self.G_bprobe[probe_idx][...,0],
+                self.G_bprobe[probe_idx][...,1],
+                theta
+            ) * basis * self.grid.dA
+        )
+
+    ## Magnetic probes response matrix constructor ##
+    def _build_tangential_response(self, basis, probe_idx):
+        return self._projection_helper(basis, probe_idx, self._tangent_projection)
+
+    def _build_normal_respose(self, basis, probe_idx):
+        return self._projection_helper(basis, probe_idx, self._normal_projection)
+
+    ## Ip response matrix constructor ##
+    def _build_ip_response(self, basis):
+        return np.sum(basis*self.grid.dA)
 
     ### Flux loops ###
     def _cal_G_pf_grid(self):
@@ -422,11 +465,11 @@ class EFIT:
         # region assign projection of function
         projection = projection.upper()
         if projection == 'GBPT':
-            projection_function = self.plasma._tangent_projection
+            projection_function = self._tangent_projection
             calibration_coeff = self._calibration_tangent
 
         elif projection == 'GBPN':
-            projection_function = self.plasma._normal_projection
+            projection_function = self._normal_projection
             calibration_coeff = self._calibration_normal
 
         else: raise ValueError('Unknown projection: Choose GBPT or GBPN')
