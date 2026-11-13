@@ -12,7 +12,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from data_io.tt1_data_handling import TT1Machine
-from core.EFIT import EFIT
 
 from matplotlib import pyplot as plt
 from tqdm import tqdm
@@ -20,7 +19,7 @@ import numpy as np
 
 num_diagnostics = 30 # 5 flux loops + 12 GBPT + 1 IP
 
-def _sim_signal(solver: EFIT):
+def _sim_signal(solver):
     # solver psi = -psi_pf/2pi, so negate to compare with the measured flux loops
     flux_loop_sim = -solver.cal_psi_pf_loops()
     tangent_sim = solver._cal_b_pf_bprobe(projection='GBPT')
@@ -28,7 +27,7 @@ def _sim_signal(solver: EFIT):
     Ip_sim = np.array([0.0])
     return np.concatenate((flux_loop_sim, tangent_sim, normal_sim, Ip_sim))
 
-def _load_signal(solver:EFIT):
+def _load_signal(solver):
 
     flux_signal = np.asarray(solver.snapshot['flux_loops'][:5])
     tangent_signal = np.asarray(solver.snapshot['b_tangential'])
@@ -37,7 +36,7 @@ def _load_signal(solver:EFIT):
 
     return np.concatenate((flux_signal, tangent_signal, normal_signal, Ip_signal))
     
-def _calc_residual(time_series: np.ndarray, solver:EFIT):
+def _calc_residual(time_series: np.ndarray, solver):
     """
     
     :param time_series: numpy array of time steps in seconds
@@ -147,7 +146,7 @@ def _plot_sim_vs_exp(time_series, sim, exp_data, save_dir=None):
 
     return figs
  
-def calc_sigma(time_series: np.ndarray, solver:EFIT, save_dir=None):
+def calc_sigma(time_series: np.ndarray, solver, save_dir=None):
     residual, sim, exp_data = _calc_residual(time_series, solver)
  
     sigma = np.empty(num_diagnostics)
@@ -170,35 +169,36 @@ def calc_sigma_preshot(solver, save_dir=None):
         )
     return calc_sigma(pre_time, solver, save_dir)
 
-if __name__ == "__main__":
-    shot_number, run_number = 1641, 1003
-    tt1 = TT1Machine(shot=shot_number,run=run_number)
-    solver = EFIT(tt1)
 
-    with open("core/computed_green/G_coils_matrix/1641_64x64.pkl", "rb") as f:
-        solver.G_coils_matrix = pickle.load(f)
+# if __name__ == "__main__":
+#     shot_number, run_number = 1641, 1003
+#     tt1 = TT1Machine(shot=shot_number,run=run_number)
+#     solver = EFIT(tt1)
 
-    discharge_time = solver.tt1.get_discharge_time()
+#     with open("core/computed_green/G_coils_matrix/1641_64x64.pkl", "rb") as f:
+#         solver.G_coils_matrix = pickle.load(f)
 
-    time_series = np.linspace(0,discharge_time[0],20)
-    sigma, sim, exp_data = calc_sigma(time_series, solver)
+#     discharge_time = solver.tt1.get_discharge_time()
 
-    fig, axs = plt.subplots(nrows=3,ncols=1)
+#     time_series = np.linspace(0,discharge_time[0],20)
+#     sigma, sim, exp_data = calc_sigma(time_series, solver)
 
-    flux_label = [f'flux_loop{i+1}' for i in range(5)]
-    tangent_label = [f'GBP{i+1}T' for i in range(12)]
-    normal_label = [f'GBP{i+1}N' for i in range(12)]
-    axs[0].bar(flux_label, height=sigma[0])
-    axs[1].bar(tangent_label, height=sigma[1])
-    axs[2].bar(normal_label, height=sigma[2])
+#     fig, axs = plt.subplots(nrows=3,ncols=1)
 
-    for ax in axs:
-        ax.set_yscale('log')
-        ax.tick_params(axis='x', labelrotation=45)
+#     flux_label = [f'flux_loop{i+1}' for i in range(5)]
+#     tangent_label = [f'GBP{i+1}T' for i in range(12)]
+#     normal_label = [f'GBP{i+1}N' for i in range(12)]
+#     axs[0].bar(flux_label, height=sigma[0])
+#     axs[1].bar(tangent_label, height=sigma[1])
+#     axs[2].bar(normal_label, height=sigma[2])
 
-    axs[0].set_ylabel("Mean squared residual of \n flux loops")
-    axs[1].set_ylabel("Mean squared residual of \n GBPT")
-    axs[2].set_ylabel("Mean squared residual of \n GBPN")
+#     for ax in axs:
+#         ax.set_yscale('log')
+#         ax.tick_params(axis='x', labelrotation=45)
 
-    fig.suptitle(f"Residual comparing simulation and experimental measurement \n {shot_number=}, {run_number=}")
-    plt.show()
+#     axs[0].set_ylabel("Mean squared residual of \n flux loops")
+#     axs[1].set_ylabel("Mean squared residual of \n GBPT")
+#     axs[2].set_ylabel("Mean squared residual of \n GBPN")
+
+#     fig.suptitle(f"Residual comparing simulation and experimental measurement \n {shot_number=}, {run_number=}")
+#     plt.show()
