@@ -434,9 +434,7 @@ class PlasmaModel:
 
     def optimize_parameters(self, 
         psi_n: np.ndarray,
-        diagnostic_used: list[str], exp_signal: dict,
-        vac_signal: dict, response_constructor: dict,
-        weights,
+        constraint_class,
         g_constraint=None,
         ):
         """
@@ -462,6 +460,12 @@ class PlasmaModel:
 
         if len(np.diag(self.L)) != self.num_basis:
             raise ValueError("Unmatching shape between L and number of basis")
+        diagnostic_used = constraint_class._diagnostic_used
+        weights = constraint_class.weights
+        exp_signal = constraint_class._exp_signal
+        vac_signal = constraint_class._vac_signal
+        response_constructor = constraint_class._response_constructor
+
 
         # 1. Setup Weights (1 / sigma)
         self.w_total = weights

@@ -88,31 +88,30 @@ class EFIT:
                 for w in self.individual_weights[i]:
                     weights.append(w)
 
-            self.weights = np.asarray(weights)
+            self.weights = np.asarray(weights, dtype=float)
 
-        def print_constraint_info(self):
-            print('=' * 65)
+        def _print_constraint_info(self, print_individual_weights=False):
+            print()
+            print('=' * 80)
             print('                 EFIT CONSTRAINT INFORMATION')
-            print('=' * 65)
+            print('=' * 80)
 
             if not self._diagnostic_used:
                 print('No diagnostics have been added.')
-                print('=' * 65)
+                print('=' * 80)
                 return
 
             print(f'Total number of diagnostic types : {len(self._diagnostic_used)}')
             print(f'Total number of constraints      : {self._num_total_diagnostic}')
             print(f'Total number of weights          : {len(self.weights)}')
 
-            print('-' * 65)
+            print('-' * 80)
             print(f'{"Diagnostic":<20} {"N constraints":>15} {"N weights":>12}')
-            print('-' * 65)
+            print('-' * 80)
 
-            for name, num_constraints in zip(
-                self._diagnostic_used,
-                self._num_each_diagnostic
-            ):
-                num_weights = len(self._exp_signal[name])
+            for name in self._diagnostic_used:
+                num_constraints = self._num_each_diagnostic[name]
+                num_weights = len(self.individual_weights[name])
 
                 print(
                     f'{name:<20} '
@@ -120,14 +119,23 @@ class EFIT:
                     f'{num_weights:>12}'
                 )
 
-            print('-' * 65)
+            print('-' * 80)
 
             print(f'Weights shape : {self.weights.shape}')
-            print(f'Weights       : {self.weights}')
 
-            print('=' * 65)
+            if print_individual_weights:
+                print('\nIndividual diagnostic weights:')
+                print('-' * 80)
 
-        
+                for name in self._diagnostic_used:
+                    print(f'\n{name}:')
+
+                    for i, weight in enumerate(self.individual_weights[name]):
+                        print(f'    Weight [{i:>3}] = {weight:.6e}')
+
+            print('-' * 80)
+            print(f'All weights : {self.weights}')
+            print('=' * 80)
 
     # default parameters for initialization
     def default_plasma_current_density_profile(self, R, Z, R_center, Z_center, a_minor_guess=0.10):
@@ -321,13 +329,10 @@ class EFIT:
         # setup weights
         # sigma indices => sigma_flux, sigma_tangent, sigma_normal, sigma_Ip
         sigma = calc_sigma_preshot(self)[0]
-        sigma = [i for i in sigma]
-        sigma[-2] *= 100.0 # scale weights of all GBPN
-        sigma[-1] *= np.inf # scale weight of Ip
-        self.set_sigma(sigma, print_weights=False)
+        # self.set_sigma(sigma, print_weights=False)
 
         # setup constraint class
-        self.constraint = self.ConstraintDiagnostic()
+        self.constraint = self.ConstraintDiagnostic(self)
 
         self.constraint._add_diagnostic(
             name = 'flux_loops',
@@ -362,27 +367,12 @@ class EFIT:
             exp_function = (
                 lambda snapshot: np.asarray([snapshot["Ip"][0]])
             ),
-            vac_function = lambda *_ : 0,
+            vac_function = lambda *_ : 0, # assume ip not affected by vaccum signal
             response_constructor = self._build_ip_response
         )
 
-    #NOTE: the order of weights must match the order of self._diagnostic_used
-    # future improvement should automate this dependency
-    def set_sigma(self,sigma, print_weights=False):
-        (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
-
-        self.noise_flux = lambda exp_flux: sigma_flux
-        self.noise_tangent = lambda exp_bprobe: sigma_tangent
-        self.noise_normal = lambda exp_bprobe: sigma_normal
-        self.noise_Ip = lambda exp_Ip: sigma_Ip
-
-        self.weights = 1/np.concatenate(
-            (self.noise_flux(0), self.noise_tangent(0), self.noise_normal(0), [self.noise_Ip(0)])
-        )
-
-        if print_weights:
-            for diagnostic, weight in zip(self.diagnostic_names, self.weights):
-                print(f"{diagnostic}: weight = {weight:.6e}")
+    def print_weight_info(self, print_individual_weights=False):
+        self.constraint._print_constraint_info(print_individual_weights)
 
     def load_snapshot(self, time:float) -> None:
         """
@@ -756,23 +746,9 @@ class EFIT:
         if self.J_phi_scaled_init is None:
             self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
 
-        # --- extract experimental data ---
-
-        # -1 * because: psi = -poloidal_flux / 2pi
-        exp_flux = -1 * np.asarray(self.snapshot["flux_loops"])[self.flux_loop_indices]
-        exp_tangent = np.asarray(self.snapshot["b_tangential"])[self.probe_indices]
-        exp_normal = np.asarray(self.snapshot["b_normal"])[self.probe_indices]
-        exp_Ip = np.asarray([self.snapshot["Ip"][0]])
-
-        self._exp_signal['flux_loops'] =  exp_flux
-        self._exp_signal['b_tangential'] =  exp_tangent
-        self._exp_signal['b_normal'] = exp_normal
-        self._exp_signal['Ip'] = exp_Ip
-
-        self._vac_signal['flux_loops'] = self.vac_loops
-        self._vac_signal['b_tangential'] = self.vac_tangent
-        self._vac_signal['b_normal'] = self.vac_normal
-        self._vac_signal['Ip'] = np.zeros(1) # assume Ip not affected by vacuum signal
+        # --- extract experimental and vacuum data ---
+        for diagnostic in self.constraint._diagnostic_used:
+            self.constraint.update_signal(diagnostic)
 
         g_constraint = None
         if self.g_constraint is not None:
@@ -804,11 +780,7 @@ class EFIT:
 
             params = self.plasma.optimize_parameters(
                 psi_total_n, 
-                self.diagnostic_used,
-                self._exp_signal,
-                self._vac_signal,
-                self._response_constructor,
-                weights=self.weights,
+                self.constraint,
                 # --- optional weak g constraint ---
                 g_constraint=g_constraint,
             )
