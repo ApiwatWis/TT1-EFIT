@@ -34,30 +34,38 @@ class EFIT:
         optimization in PlasmaModel
         """
 
-        def __init__(self):
+        def __init__(self, efit):
+            self.efit = efit
             self._diagnostic_used = []
 
-            self.weights = np.array()
+            self.individual_weights = {}
+            self.weights = np.array([], dtype=float)
+
+            # convert raw snapshot data to _exp_signal for optimization
+            self._exp_function = {}
+            # calculate vacuum signal to _vac_signal
+            self._vac_function = {}
+            # construct response matrix
+            self._response_constructor = {}
 
             self._exp_signal = {}
-            self._vac_function = {}
             self._vac_signal = {}
-
-            self._response_constructor = {}
 
             self._num_total_diagnostic = 0
             self._num_each_diagnostic = {}
 
         def _add_diagnostic(
             self, name: str, weights: np.ndarray,
+            exp_function: Callable,
             vac_function: Callable,
             response_constructor: Callable
             ):
 
             self._diagnostic_used.append(name)
 
-            self.weights = np.append(self.weights, weights)
+            self.change_weights(name, weights)
 
+            self._exp_function[name] = exp_function
             self._vac_function[name] = vac_function
             self._response_constructor[name] = response_constructor
 
@@ -67,11 +75,20 @@ class EFIT:
 
             return
 
-        def update_signal(self, name, exp_signal):
-            self._exp_signal[name] = exp_signal
-            self._vac_signal[name] = self._vac_function[name]()
+        def update_signal(self, name):
+            self._exp_signal[name] = self._exp_function[name](self.efit.snapshot)
+            self._vac_signal[name] = self._vac_function[name](self.efit.snapshot)
             return
 
+        def change_weights(self, name, new_weight):
+            self.individual_weights[name] = new_weight
+
+            weights = []
+            for i in self._diagnostic_used:
+                for w in self.individual_weights[i]:
+                    weights.append(w)
+
+            self.weights = np.asarray(weights)
 
         def print_constraint_info(self):
             print('=' * 65)
@@ -302,11 +319,52 @@ class EFIT:
         }
 
         # setup weights
+        # sigma indices => sigma_flux, sigma_tangent, sigma_normal, sigma_Ip
         sigma = calc_sigma_preshot(self)[0]
         sigma = [i for i in sigma]
         sigma[-2] *= 100.0 # scale weights of all GBPN
         sigma[-1] *= np.inf # scale weight of Ip
         self.set_sigma(sigma, print_weights=False)
+
+        # setup constraint class
+        self.constraint = self.ConstraintDiagnostic()
+
+        self.constraint._add_diagnostic(
+            name = 'flux_loops',
+            weights = 1/sigma[0],
+            exp_function = (
+                lambda snapshot: -1 * np.asarray(snapshot["flux_loops"])[self.flux_loop_indices]
+                ),
+            vac_function = lambda *_ : self.vac_loops,
+            response_constructor = self._build_flux_response
+            )
+        self.constraint._add_diagnostic(
+            name = 'b_tangential',
+            weights = 1/sigma[1],
+            exp_function = (
+                lambda snapshot: np.asarray(snapshot["b_tangential"])[self.probe_indices]
+            ),
+            vac_function = lambda *_ : self.vac_tangent,
+            response_constructor = self._build_tangential_response
+        )
+        self.constraint._add_diagnostic(
+            name = 'b_normal',
+            weights = 1/(sigma[2] * 100.0),
+            exp_function = (
+                lambda snapshot: np.asarray(snapshot["b_normal"])[self.probe_indices]
+            ),
+            vac_function = lambda *_ : self.vac_normal,
+            response_constructor = self._build_normal_response
+        )
+        self.constraint._add_diagnostic(
+            name = 'Ip',
+            weights = [0],
+            exp_function = (
+                lambda snapshot: np.asarray([snapshot["Ip"][0]])
+            ),
+            vac_function = lambda *_ : 0,
+            response_constructor = self._build_ip_response
+        )
 
     #NOTE: the order of weights must match the order of self._diagnostic_used
     # future improvement should automate this dependency
@@ -704,12 +762,12 @@ class EFIT:
         exp_flux = -1 * np.asarray(self.snapshot["flux_loops"])[self.flux_loop_indices]
         exp_tangent = np.asarray(self.snapshot["b_tangential"])[self.probe_indices]
         exp_normal = np.asarray(self.snapshot["b_normal"])[self.probe_indices]
-        exp_Ip = self.snapshot["Ip"][0]
+        exp_Ip = np.asarray([self.snapshot["Ip"][0]])
 
         self._exp_signal['flux_loops'] =  exp_flux
         self._exp_signal['b_tangential'] =  exp_tangent
         self._exp_signal['b_normal'] = exp_normal
-        self._exp_signal['Ip'] = np.asarray([exp_Ip])
+        self._exp_signal['Ip'] = exp_Ip
 
         self._vac_signal['flux_loops'] = self.vac_loops
         self._vac_signal['b_tangential'] = self.vac_tangent
