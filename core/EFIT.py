@@ -422,7 +422,7 @@ class EFIT:
     ### Functions to build response matrix in PlasmaModel ###
 
     ## flux loops response matrix constructor ##
-    def _build_flux_response(self, basis, flux_loop_idx):
+    def _build_flux_response(self, basis, flux_loop_idx, *_):
         return np.sum(
             self.G_flux[flux_loop_idx] * basis * self.grid.dA
         )
@@ -446,10 +446,10 @@ class EFIT:
         )
 
     ## Magnetic probes response matrix constructor ##
-    def _build_tangential_response(self, basis, probe_idx):
+    def _build_tangential_response(self, basis, probe_idx, *_):
         return self._projection_helper(basis, probe_idx, self._tangent_projection)
 
-    def _build_normal_response(self, basis, probe_idx):
+    def _build_normal_response(self, basis, probe_idx, *_):
         return self._projection_helper(basis, probe_idx, self._normal_projection)
 
     ## Ip response matrix constructor ##

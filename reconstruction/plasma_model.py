@@ -348,7 +348,7 @@ class PlasmaModel:
                 num_curr_diagnostic = num_each_diagnostic[curr_diagnostic]
 
                 for i in range(num_curr_diagnostic):
-                    A_matrix[row_idx,j] = response_constructor[curr_diagnostic](basis, i)
+                    A_matrix[row_idx,j] = response_constructor[curr_diagnostic](basis, i, j)
                     row_idx += 1
 
         return A_matrix
