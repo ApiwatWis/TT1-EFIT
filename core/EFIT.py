@@ -186,6 +186,10 @@ class EFIT:
             + ["Ip"]
         )
 
+        self.diagnostic_used = [
+            'flux_loops', 'b_tangential', 'b_normal', 'Ip'
+        ]
+
         # index of nearest R grid for HCN line of sight
         hcn_r = [h.position1.r for h in self.tt1.interferometer.hcns]
         self.i_hcn = [np.abs(self.grid.r_1d - r).argmin() for r in hcn_r]
@@ -201,6 +205,12 @@ class EFIT:
 
         self.hcn_chord_length = 0.8
 
+        # internal attributes
+        self._exp_signal = {}
+        self._vac_signal = {}
+
+    #NOTE: the order of weights must match the order of self._diagnostic_used
+    # future improvement should automate this dependency
     def set_sigma(self,sigma, print_weights=False):
         (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
 
@@ -551,10 +561,22 @@ class EFIT:
             self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
 
         # --- extract experimental data ---
-        exp_flux = np.array(self.snapshot["flux_loops"])[self.flux_loop_indices]
-        exp_tangent = np.array(self.snapshot["b_tangential"])[self.probe_indices]
-        exp_normal = np.array(self.snapshot["b_normal"])[self.probe_indices]
+
+        # -1 * because: psi = -poloidal_flux / 2pi
+        exp_flux = -1 * np.asarray(self.snapshot["flux_loops"])[self.flux_loop_indices]
+        exp_tangent = np.asarray(self.snapshot["b_tangential"])[self.probe_indices]
+        exp_normal = np.asarray(self.snapshot["b_normal"])[self.probe_indices]
         exp_Ip = self.snapshot["Ip"][0]
+
+        self._exp_signal['flux_loops'] =  exp_flux
+        self._exp_signal['b_tangential'] =  exp_tangent
+        self._exp_signal['b_normal'] = exp_normal
+        self._exp_signal['Ip'] = np.asarray(exp_Ip)
+
+        self._vac_signal['flux_loops'] = self.vac_loops
+        self._vac_signal['b_tangential'] = self.vac_tangent
+        self._vac_signal['b_normal'] = self.vac_normal
+        self._vac_signal['Ip'] = np.zeros(1) # assume Ip not affected by vacuum signal
 
         g_constraint = None
         if self.g_constraint is not None:
@@ -586,9 +608,10 @@ class EFIT:
 
             params = self.plasma.optimize_parameters(
                 psi_total_n, 
+                self.diagnostic_used, self._exp_signal,
                 # --- experimental values ---
                 exp_Ip, exp_flux, exp_tangent, exp_normal,
-                self.vac_loops, self.vac_tangent, self.vac_normal,
+                self._vac_signal,
                 # --- green matrices ---
                 self.G_flux, self.G_bprobe,
                 # --- weights values ----

@@ -380,8 +380,7 @@ class PlasmaModel:
         return A_matrix
 
     def _subtract_vacuum_signal(self, 
-            flux_measured, tangent_measured, normal_measured, exp_Ip,
-            vac_flux, vac_tangent, vac_normal
+            diagnostic_used, exp_signal, vac_signal
             ):
         '''
         Subtract vacuum signals from the measurements. 
@@ -389,22 +388,21 @@ class PlasmaModel:
         This is done because the coefficients of reconstructions are purely associated
         to J_phi of the plasma
         '''
+        b_vector =[]
+        for diagnostic in diagnostic_used:
+            plasma_signal = exp_signal[diagnostic] - vac_signal[diagnostic]
 
-        # BUG: should -1 be multiplied to everything?
-        b_flux = -1 * np.array(flux_measured) - np.array(vac_flux) # psi = -poloidal_flux / 2pi
-        b_tangent = np.array(tangent_measured) - np.array(vac_tangent)
-        b_normal = np.array(normal_measured) - np.array(vac_normal)
-        b_Ip = np.array([exp_Ip])
+            # NOTE: TT1 installation error => sign flip
+            if diagnostic == 'b_tangential' or diagnostic == 'b_normal':
+                plasma_signal[[-2,-1]] *= -1
 
-        # NOTE: TT1 installation error => sign flip
-        b_tangent[[-2,-1]] *= -1
-        b_normal[[-2,-1]] *= -1
+            b_vector.append(
+                plasma_signal
+            )
 
-        b_vector = np.concatenate([b_flux, b_tangent, b_normal, b_Ip])
-
-        self.vac_flux, self.vac_tangent, self.vac_normal = vac_flux, vac_tangent, vac_normal
-
+        b_vector = np.concatenate(b_vector)
         return b_vector
+
 
     def calc_bcentr(self, It):
         """
@@ -461,9 +459,10 @@ class PlasmaModel:
         return A_g / sigma_g2[:, None], d / sigma_g2
 
     def optimize_parameters(self, 
-        psi_n, exp_Ip, 
-        flux_measured, tangent_measured, normal_measured,
-        vac_flux, vac_tangent, vac_normal,
+        psi_n: np.ndarray,
+        diagnostic_used: list[str], exp_signal: dict,
+        exp_Ip, flux_measured, tangent_measured, normal_measured,
+        vac_signal,
         G_flux, G_bprobe, 
         weights,
         g_constraint=None,
@@ -479,10 +478,7 @@ class PlasmaModel:
         :param vac_flux: Array of vacuum flux at the flux loops
         :param vac_tangent: Array of vacuum magnetic field at the B-probes
         :param G_flux: 3D array of Green's functions for the flux loops
-        :param G_bprobe: 3D array of Green's functions for the B-probes
-        :param noise_flux: Estimated uncertainty for flux loops [Webers]
-        :param noise_tangent: Estimated uncertainty for B-probes [Tesla]
-        :param noise_Ip: Estimated uncertainty for total plasma current [Amperes]
+        :param weights: weights of all diagnostics used
         :param g_constraint: None (default, behavior unchanged) or a dict describing a weak
                              (weighted) constraint on g = R*B_phi along the midplane row nz//2:
                                'r_idx'   : radial grid indices of the constrained points
@@ -512,8 +508,7 @@ class PlasmaModel:
             
         # 4. Prepare the Measurement Vector (b) -> Plasma signal only
         b_vector = self._subtract_vacuum_signal(
-            flux_measured, tangent_measured, normal_measured, exp_Ip, 
-            vac_flux, vac_tangent, vac_normal
+            diagnostic_used, exp_signal, vac_signal
             )
         self.b_vector = b_vector
         
