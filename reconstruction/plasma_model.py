@@ -302,7 +302,6 @@ class PlasmaModel:
 
         return beta_poloidal * self.eV_J
 
-    #TODO: keep self.inside_plasma as attribute => prevent psi_n argument
     def calc_internal_inductance(self, psi, psi_n, Ip, R0):
         '''
         In axisymmetric along toroidal direction, internal inductance
@@ -319,28 +318,6 @@ class PlasmaModel:
         integral = np.sum(grad_psi2[self.inside_plasma]) * dA
 
         return constant * integral
-
-    def _setup_weights(self, 
-            flux_measured, tangent_measured, normal_measured, 
-            noise_flux, noise_tangent, noise_normal, noise_Ip
-            ):
-        """
-        Helper functions to setup total weights in parameters optimizaiton
-        """
-        # 1. Setup Weights (1 / sigma)
-
-        assert noise_flux.shape == flux_measured.shape, 'Unmatching shape between noise flux and flux_measured'
-        assert noise_tangent.shape == tangent_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
-        assert noise_normal.shape == normal_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
-        assert isinstance(noise_Ip, float) or isinstance(noise_Ip, int), 'Ip must be float'
-
-        w_flux = np.ones(len(flux_measured)) / noise_flux
-        w_tangent = np.ones(len(tangent_measured)) / noise_tangent
-        w_normal = np.ones(len(normal_measured)) / noise_normal
-        w_Ip = np.array([1.0 / noise_Ip])
-        w_total = np.concatenate([w_flux, w_tangent, w_normal, w_Ip])
-        
-        return w_total
 
     def _setup_basis_functions(self, psi_n):
           
