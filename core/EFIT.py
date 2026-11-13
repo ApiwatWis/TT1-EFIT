@@ -591,9 +591,8 @@ class EFIT:
                 self.vac_loops, self.vac_tangent, self.vac_normal,
                 # --- green matrices ---
                 self.G_flux, self.G_bprobe,
-                # --- noise values ----
-                noise_flux=self.noise_flux(exp_flux), noise_tangent=self.noise_tangent(exp_tangent), 
-                noise_normal=self.noise_normal(exp_normal), noise_Ip=self.noise_Ip(exp_Ip),
+                # --- weights values ----
+                weights=self.weights,
                 # --- optional weak g constraint ---
                 g_constraint=g_constraint,
             )

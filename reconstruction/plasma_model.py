@@ -488,7 +488,7 @@ class PlasmaModel:
         flux_measured, tangent_measured, normal_measured,
         vac_flux, vac_tangent, vac_normal,
         G_flux, G_bprobe, 
-        noise_flux=1.0, noise_tangent=1.0, noise_normal=1.0, noise_Ip=1.0, 
+        weights,
         g_constraint=None,
         ):
         """
@@ -519,12 +519,7 @@ class PlasmaModel:
             raise ValueError("Unmatching shape between L and number of basis")
 
         # 1. Setup Weights (1 / sigma)
-
-        w_total = self._setup_weights(
-            flux_measured, tangent_measured,normal_measured,
-            noise_flux, noise_tangent, noise_normal, noise_Ip
-        )
-        self.w_total = w_total
+        self.w_total = weights
         
         # 2. Setup Basis Functions (Evaluated only inside the plasma)
         bases = self._setup_basis_functions(psi_n)
@@ -533,7 +528,7 @@ class PlasmaModel:
         # 3. Build the Response Matrix (A)
         dA = self.grid.dr * self.grid.dz
         A_matrix = self._build_A(
-            w_total, flux_measured, tangent_measured,
+            self.w_total, flux_measured, tangent_measured,
             G_flux, G_bprobe, dA, bases
             )
         self.A = A_matrix
@@ -546,8 +541,8 @@ class PlasmaModel:
         self.b_vector = b_vector
         
         # 5. Apply Weights and Solve using SVD
-        A_weighted = A_matrix * w_total[:, np.newaxis]
-        b_weighted = b_vector * w_total
+        A_weighted = A_matrix * self.w_total[:, np.newaxis]
+        b_weighted = b_vector * self.w_total
         self.A_weighted, self.b_weighted = A_weighted, b_weighted
         
         # 5b. Weak g constraint rows (soft rows weighted by 1/sigma, like the diagnostics).
