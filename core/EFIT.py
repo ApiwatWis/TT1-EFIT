@@ -1432,7 +1432,7 @@ class EFIT:
         return self.Lambda
 
     ### External Constraint functions ###
-    def add_snapshot(self, group_name:str, load_arr: list):
+    def add_snapshot(self, group_name:str, load_arr: list[np.ndarray]):
         '''
         add external diagnostic data to snapshot
 
@@ -1464,6 +1464,32 @@ class EFIT:
         
         return self.snapshot
 
+    def add_diagnostic_constraint(
+        self, name:str, load_arr: list[np.ndarray],
+        weights: np.ndarray, exp_function: Callable, vac_function: Callable,
+        response_constructor: Callable
+    ):
+        '''
+        Add new diagnostic data as constraint in optimization
+
+        :param name: name of diagnostic group
+        :param load_arr: list of numpy arrays where list[i][:,0] = time in seconds and list[i][:,1] = value
+        :param weights: array or list of weights to be used in optimization
+        '''
+        if len(weights) != len(load_arr):
+            raise ValueError(
+                f'''
+                Unmatching shape of weights and number of diagnostics.
+                {len(weights)=}, number of new diagnostics = {len(load_arr)}.
+                '''
+                )
+
+        self.add_snapshot(name, load_arr)
+
+        self.constraint._add_diagnostic(
+            name, weights, exp_function,
+            vac_function, response_constructor
+        )
 
     ### Plotting functions ###
     def draw_contourf(self, value, contour_label='', ax=None, draw_LCFS = True): 
