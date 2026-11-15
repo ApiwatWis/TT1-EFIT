@@ -1358,13 +1358,12 @@ class EFIT:
     def cal_beta_p(self):
         '''
         Calculate beta poloidal 
-        βₚ = ⟨P⟩ / (B_θ² / (2μ₀))
+        βₚ = 4 / (μ₀ Iₚ² R₀) ∫ p dV,  R₀ = plasma.R_geo
         '''
 
         self.beta = self.plasma.calc_beta_poloidal(
             self.plasma_pressure,
-            self.snapshot['Ip'][0],
-            self.a_minor
+            self.snapshot['Ip'][0]
         )
 
         return self.beta
@@ -1374,7 +1373,7 @@ class EFIT:
 
         g = np.array([
             self.plasma.calc_beta_poloidal(
-                H_p[:,j].reshape(nr,nz), self.snapshot['Ip'][0], self.a_minor
+                H_p[:,j].reshape(nr,nz), self.snapshot['Ip'][0]
                 )
             for j in range(self.plasma.num_basis)
         ])
@@ -1387,12 +1386,11 @@ class EFIT:
         n_coeff = self.plasma.num_basis
 
         Ip = self.snapshot['Ip'][0]
-        R0 = self.R_axis
         psi = self.psi_total
         psi_n = self.psi_n
 
         def li(psi_field):
-            return self.plasma.calc_internal_inductance(psi_field, psi_n, Ip, R0)
+            return self.plasma.calc_internal_inductance(psi_field, psi_n, Ip)
 
         # flux change per unit coefficient, shape (N, P)
         G = self.G_plasma_matrix.reshape(nr * nz, nr * nz)
@@ -1409,13 +1407,12 @@ class EFIT:
     def cal_li(self):
         '''
         Calculate internal inductance 
-        li = (4π / (R₀ μ₀² Iₚ²)) ∫_P |∇ψ|² dA
+        lᵢ = 2 / (μ₀² Iₚ² R₀) ∫ |∇ψ|²/R² dV,  R₀ = plasma.R_geo
         '''
 
         self.li = self.plasma.calc_internal_inductance(
             self.psi_total, self.psi_n,
-            self.snapshot['Ip'][0],
-            self.R_axis
+            self.snapshot['Ip'][0]
         )
 
         return self.li

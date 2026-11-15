@@ -16,6 +16,9 @@ class PlasmaModel:
         self.tf_turns = tf_turns        # turns per TF coil
         self.tf_coils_n = tf_coils_n    # number of TF coils
         self.eV_J = 1.60218e-19
+        # geometric major radius of the plasma, set by get_macroscopic_parameters()
+        # and used as R0 in calc_beta_poloidal / calc_internal_inductance
+        self.R_geo = None
 
         # --- Define basis functions ---
         # Pressure basis functions (yj) should be written as:
@@ -288,36 +291,53 @@ class PlasmaModel:
 
         return sigma_pressure
 
-    def calc_beta_poloidal(self, pressure_mesh, Ip, a_minor):
-        a_minor += 1e-10 ## safeguard zero division
+    def _get_R0(self):
+        if self.R_geo is None:
+            raise ValueError("self.R_geo is not set. Run get_macroscopic_parameters() first.")
+        return self.R_geo
+
+    def calc_beta_poloidal(self, pressure_mesh, Ip):
+        """
+        Poloidal beta (volume-integral definition):
+
+            beta_p = 4 / (mu0 Ip^2 R0) * int p dV,    dV = 2 pi R dR dZ
+
+        pressure_mesh : (nr, nz) pressure in eV/m^3
+        Ip            : plasma current (A)
+        R0 is self.R_geo (geometric major radius), set by get_macroscopic_parameters().
+        """
+        R0 = self._get_R0()
         dA = self.grid.dr * self.grid.dz
 
-        weights = self.grid.R * dA
+        R_in = self.grid.R[self.inside_plasma]
+        p_in = pressure_mesh[self.inside_plasma] * self.eV_J  # eV/m3 -> Pa
+        dV = 2.0 * np.pi * R_in * dA
 
-        P_avg = np.sum(pressure_mesh * weights) / np.sum(weights)
+        integral = np.sum(p_in * dV)
 
-        B_theta = self.mu0 * Ip / (2.0 * np.pi * a_minor)
+        return 4.0 * integral / (self.mu0 * Ip**2 * R0)
 
-        beta_poloidal = 2.0 * self.mu0 * P_avg / B_theta**2
-
-        return beta_poloidal * self.eV_J
-
-    def calc_internal_inductance(self, psi, psi_n, Ip, R0):
+    def calc_internal_inductance(self, psi, psi_n, Ip):
         '''
-        In axisymmetric along toroidal direction, internal inductance
-        
-        l_i = (4π / (R₀ μ₀² Iₚ²)) ∫_P |∇ψ|² dA        
-        '''
-        constant = (4 * np.pi ) / (R0 * self.mu0**2 * Ip**2)
+        Internal inductance (volume-integral definition):
 
+            l_i = 2 / (mu0^2 Ip^2 R0) * int |grad psi|^2 / R^2 dV,    dV = 2 pi R dR dZ
+
+        psi is the poloidal flux per radian (B_p = |grad psi| / R).
+        R0 is self.R_geo (geometric major radius), set by get_macroscopic_parameters().
+        '''
+        R0 = self._get_R0()
         dA = self.grid.dr * self.grid.dz
 
         dpsi_dR, dpsi_dZ = np.gradient(psi, self.grid.r_1d, self.grid.z_1d)
         grad_psi2 = dpsi_dR**2 + dpsi_dZ**2
 
-        integral = np.sum(grad_psi2[self.inside_plasma]) * dA
+        R_in = self.grid.R[self.inside_plasma]
+        dV = 2.0 * np.pi * R_in * dA
 
-        return constant * integral
+        integral = np.sum(grad_psi2[self.inside_plasma] / R_in**2 * dV)
+
+        return 2.0 * integral / (self.mu0**2 * Ip**2 * R0)
 
     def _setup_basis_functions(self, psi_n):
           
@@ -670,7 +690,7 @@ class PlasmaModel:
         :param psi_total: 2D array of the converged total poloidal flux (Webers)
         :param psi_edge: Edge flux value
         :param vessel_mask: Optional boolean mask array where True indicates points inside the vacuum vessel
-        :return: A dictionary containing R_axis, Z_axis
+        :return: A dictionary containing R_axis, Z_axis, a_minor, R_geo (also stored as self.R_geo)
         """
         grid = self.grid
 
@@ -696,14 +716,20 @@ class PlasmaModel:
             R_out = np.max(inside_plasma_R)
             # Minor radius is half the total midplane width
             a_minor = (R_out - R_in) / 2.0
+            # Geometric major radius: centre of the LCFS at the axis height
+            R_geo = (R_out + R_in) / 2.0
         else:
             # Failsafe if the plasma hasn't formed or the mask drops all points
             a_minor = 0.0 
+            R_geo = R_axis  # fallback so R0 is never zero
         
+        self.R_geo = R_geo
+
         return {
             'R_axis': R_axis,
             'Z_axis': Z_axis,
-            'a_minor': a_minor
+            'a_minor': a_minor,
+            'R_geo': R_geo
         }
    
     def plot_flux_map(self, psi_total, psi_edge, machine=None, added_text=None, show_grid: bool = True, show_legend: bool = True, ax=None):
