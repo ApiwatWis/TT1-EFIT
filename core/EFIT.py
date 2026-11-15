@@ -677,6 +677,71 @@ class EFIT:
     def _cal_loss(self):
         return np.sum((self.plasma.b_weighted - self.plasma.A_weighted @ self.plasma.U)**2)
 
+    def cal_chi2(self):
+        """
+        Data misfit of the converged equilibrium (Tikhonov and g/P rows excluded).
+
+            chi2_j = (w_j * (m_j - c_j))**2,   w_j = 1/sigma_j = constraint.weights
+
+        Channels with weight 0 (currently Ip) are not fitted: they are left out
+        of chi2, of M, and of the per-channel dicts.
+
+        Returns dict with:
+            chi2            total chi2
+            M               number of fitted channels (weight > 0)
+            chi2_each       {channel: chi2_j}
+            residual_norm   {channel: (m_j - c_j)/sigma_j}  (signed, for bad-probe checks)
+        """
+        m = np.asarray(self.plasma.b_vector, dtype=float)
+        c = np.asarray(self.plasma.A @ self.plasma.U, dtype=float)
+        w = np.asarray(self.constraint.weights, dtype=float)
+        names = self.diagnostic_names
+
+        if not (m.shape == c.shape == w.shape == (len(names),)):
+            raise ValueError(
+                f"Shape mismatch: b_vector {m.shape}, A@U {c.shape}, "
+                f"weights {w.shape}, diagnostic_names {len(names)}"
+            )
+
+        r = w * (m - c)
+        fitted = w > 0
+
+        return {
+            "chi2": float(np.sum(r[fitted] ** 2)),
+            "M": int(fitted.sum()),
+            "chi2_each": {n: float(r[i] ** 2) for i, n in enumerate(names) if fitted[i]},
+            "residual_norm": {n: float(r[i]) for i, n in enumerate(names) if fitted[i]},
+        }
+
+    def cal_chi2_nu(self):
+        """
+        Reduced chi-squared: chi2 / (M - P_eff), using the last solve (last Picard iteration).
+
+        P_eff = tr[ A_w (A_w^T A_w + lambda^2 L^T L)^-1 A_w^T ], computed stably from the
+        QR factorisation of the stacked matrix A_reg = [A_w; lambda L]: with A_reg = Q R,
+        the data-row hat matrix is Q1 Q1^T (Q1 = first M rows of Q), so P_eff = ||Q1||_F^2.
+        For L = I this equals sum_k s_k^2 / (s_k^2 + lambda^2) over the singular values
+        of A_w, as in the letter; for lambda = 0 it equals the number of coefficients P.
+        """
+        res = self.cal_chi2()
+
+        pm = self.plasma
+        A_w = np.asarray(pm.A_weighted, dtype=float)
+        L = np.asarray(pm.L, dtype=float)
+
+        A_reg = np.vstack([A_w, pm.lambda_reg * L])
+        Q, _ = np.linalg.qr(A_reg, mode='reduced')
+        p_eff = float(np.sum(Q[:A_w.shape[0], :] ** 2))
+
+        dof = res["M"] - p_eff
+        if dof <= 0:
+            raise ValueError(f"Non-positive degrees of freedom: M={res['M']}, P_eff={p_eff}")
+
+        res["P_eff"] = p_eff
+        res["dof"] = dof
+        res["chi2_nu"] = res["chi2"] / dof
+        return res
+    
     def _normalize_flux(self):
         # Determine psi_axis and psi_edge for normalization
         # Determine geometry from the CURRENT total flux (plasma self-field + vacuum/coil field).
@@ -790,7 +855,7 @@ class EFIT:
             opt_beta = [params[f'beta{i+1}'] for i in range(self.plasma.num_toroidal_basis)]
 
             # calculate residual
-            res = self._cal_loss()
+            res = self.cal_chi2_nu()['chi2_nu']
 
             J_phi_new = self.plasma.calc_current_density(
                 self.grid.R, psi_total_n, params

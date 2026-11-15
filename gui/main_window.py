@@ -601,7 +601,7 @@ class MainWindow(QMainWindow):
             QLabel("Shot")
         )
 
-        self.shot_edit = QLineEdit("4398")
+        self.shot_edit = QLineEdit("4048")
 
         layout.addWidget(
             self.shot_edit
@@ -631,7 +631,7 @@ class MainWindow(QMainWindow):
             self.time_label
         )
 
-        self.time_edit = QLineEdit("0.360")
+        self.time_edit = QLineEdit("0.385")
 
         layout.addWidget(
             self.time_edit

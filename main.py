@@ -39,9 +39,15 @@ warnings.filterwarnings('ignore')
 
 solver = EFIT(4048, 1003)
 
-solver.print_weight_info(print_individual_weights=True)
+# solver.print_weight_info(print_individual_weights=False)
 
 solver.step_reconstruction(
     # t1=0.340,t2=0.400,
     time = 0.385
 )
+
+r = solver.cal_chi2_nu()
+print(r["chi2"], r["M"], r["P_eff"], r["dof"], r["chi2_nu"])
+print("num_basis:", solver.plasma.num_basis, " lambda:", solver.plasma.lambda_reg)
+print("singular values of A_weighted:", np.linalg.svd(solver.plasma.A_weighted, compute_uv=False))
+print("column norms of A_weighted:", np.linalg.norm(solver.plasma.A_weighted, axis=0))

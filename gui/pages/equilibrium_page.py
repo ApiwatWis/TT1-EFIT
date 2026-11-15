@@ -290,7 +290,7 @@ class EquilibriumPage(QWidget):
         self.add_item(layout, "|Δψ|", self.delta_psi_label)
         self.add_item(layout, "Convergence", self.convergence_label)
         self.add_item(layout, "# iterations", self.iterations_label)
-        self.add_item(layout, "Residual", self.residual_label)
+        self.add_item(layout, "χᵥ²", self.residual_label)
 
         self.update_optimization_values()
 
@@ -468,7 +468,7 @@ class EquilibriumPage(QWidget):
             (self.delta_canvas, self.delta_figure,
              self.solver.delta_psi_record, "Convergence", r"$|\Delta \psi|$"),
             (self.residual_canvas, self.residual_figure,
-             self.solver.residual_record, "Residual", "Residual2"),
+             self.solver.residual_record, "Fitting Error", r"$\chi_\nu^2$"),
         )
 
         for canvas, figure, history, title, ylabel in convergence_plots:
