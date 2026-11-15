@@ -33,7 +33,8 @@ DISPLACEMENT_SIGNALS = (
     "J_Zc",
     "beta",
     "li",
-    "Shafranov Lambda"
+    "Shafranov Lambda",
+    'chi2_nu'
 )
 
 DIAGNOSTIC_SIGNALS = (

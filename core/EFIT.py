@@ -741,7 +741,7 @@ class EFIT:
         res["dof"] = dof
         res["chi2_nu"] = res["chi2"] / dof
         return res
-    
+
     def _normalize_flux(self):
         # Determine psi_axis and psi_edge for normalization
         # Determine geometry from the CURRENT total flux (plasma self-field + vacuum/coil field).
@@ -986,6 +986,7 @@ class EFIT:
                 **self.opt_signal,
                 **self.plasma_signal,
                 **self.n_line_signal,
+                **self.residual_norm,
             }
 
             for name, values in data.items():
@@ -1019,7 +1020,8 @@ class EFIT:
             'J_Rc', 'J_Zc',
             'J_Rc_err', 'J_Zc_err',
             'beta', 'li', 'Shafranov Lambda',
-            'beta_err', 'li_err', 'Lambda_err'
+            'beta_err', 'li_err', 'Lambda_err',
+            'chi2', 'chi2_nu', 'P_eff', 'M_fit'
         ]
 
         signal_names = [
@@ -1037,6 +1039,7 @@ class EFIT:
         plasma_disp = np.empty((len(time_series), len(disp_quantity)))
         opt_signal = np.empty((len(time_series), len(signal_names)))
         plasma_signal = np.empty_like(opt_signal)
+        residual_norm = np.full((len(time_series), len(self.diagnostic_names)), np.nan)
         n_line_signal = np.empty((len(time_series), len(self.i_hcn)*2))
 
         # reconstruction time loop
@@ -1064,11 +1067,17 @@ class EFIT:
 
             # Record results
 
+            chi = self.cal_chi2_nu()
+
             plasma_disp[i] = [
                 self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, 
                 self.J_Rc, self.J_Zc, self.J_Rc_err, self.J_Zc_err,
                 self.beta, self.li, self.Lambda,
-                self.beta_err, self.li_err, self.Lambda_err
+                self.beta_err, self.li_err, self.Lambda_err,
+                chi['chi2'], chi['chi2_nu'], chi['P_eff'], chi['M']
+            ]
+            residual_norm[i] = [
+                chi['residual_norm'].get(n, np.nan) for n in self.diagnostic_names
             ]
             opt_signal[i] = self.plasma.A @ self.plasma.U
             plasma_signal[i] = self.plasma.b_vector
@@ -1092,6 +1101,10 @@ class EFIT:
             plasma_signal
             )
         self.n_line_signal = cvt_dict_helper(n_line_names, n_line_signal)
+        self.residual_norm = cvt_dict_helper(
+            [name + '_residual' for name in self.diagnostic_names],
+            residual_norm
+        )
 
         if save_hdf5:
             hdf5_dir = os.path.join('results', 'shots', str(self.tt1.shot), 'hdf5')
