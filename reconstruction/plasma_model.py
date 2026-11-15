@@ -302,7 +302,6 @@ class PlasmaModel:
 
         return beta_poloidal * self.eV_J
 
-    #TODO: keep self.inside_plasma as attribute => prevent psi_n argument
     def calc_internal_inductance(self, psi, psi_n, Ip, R0):
         '''
         In axisymmetric along toroidal direction, internal inductance
@@ -320,28 +319,6 @@ class PlasmaModel:
 
         return constant * integral
 
-    def _setup_weights(self, 
-            flux_measured, tangent_measured, normal_measured, 
-            noise_flux, noise_tangent, noise_normal, noise_Ip
-            ):
-        """
-        Helper functions to setup total weights in parameters optimizaiton
-        """
-        # 1. Setup Weights (1 / sigma)
-
-        assert noise_flux.shape == flux_measured.shape, 'Unmatching shape between noise flux and flux_measured'
-        assert noise_tangent.shape == tangent_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
-        assert noise_normal.shape == normal_measured.shape, 'Unmatching shape between noise _bprobe and tangent_measured'
-        assert isinstance(noise_Ip, float) or isinstance(noise_Ip, int), 'Ip must be float'
-
-        w_flux = np.ones(len(flux_measured)) / noise_flux
-        w_tangent = np.ones(len(tangent_measured)) / noise_tangent
-        w_normal = np.ones(len(normal_measured)) / noise_normal
-        w_Ip = np.array([1.0 / noise_Ip])
-        w_total = np.concatenate([w_flux, w_tangent, w_normal, w_Ip])
-        
-        return w_total
-
     def _setup_basis_functions(self, psi_n):
           
         R_in = self.grid.R[self.inside_plasma]
@@ -356,55 +333,28 @@ class PlasmaModel:
 
         return B
     
-    def _tangent_projection(self, g_br, g_bz, theta):
-        return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
-
-    def _normal_projection(self, g_br, g_bz, theta):
-        return ((-g_br * np.sin(theta)) - (g_bz * np.cos(theta)))*-1
-
     def _build_A(self,
-                w_total,
-                flux_measured, tangent_measured, 
-                G_flux, G_bprobe, 
-                dA, bases
+            num_each_diagnostic, diagnostic_used,
+            response_constructor, bases
         ):
-        
-        def _projection_helper(probe_index, projection_function):
-            theta = self.bprobe_pos[probe_index][-1]
-            A_matrix[row_idx, j] = np.sum(
-                projection_function(
-                    G_bprobe[probe_index][...,0], #g_br
-                    G_bprobe[probe_index][...,1], #g_bz
-                    theta)
-                * basis * dA
-            )
 
-            return
+        num_total_diagnostic = sum(num_each_diagnostic.values())
+        A_matrix = np.zeros((num_total_diagnostic, self.num_basis))
 
-        A_matrix = np.zeros((len(w_total), self.num_basis))
-        
         for j, basis in enumerate(bases):
             row_idx = 0
-            # Flux loop responses
-            for i in range(len(flux_measured)):
-                A_matrix[row_idx, j] = np.sum(G_flux[i] * basis * dA)
-                row_idx += 1
-            # B-probe responses
-            for i in range(len(tangent_measured)):
-                _projection_helper(i, self._tangent_projection)
-                row_idx += 1
 
-            for i in range(len(tangent_measured)):
-                _projection_helper(i, self._normal_projection)
-                row_idx += 1
-            # Total plasma current constraint
-            A_matrix[row_idx, j] = np.sum(basis * dA)
-        
+            for curr_diagnostic in diagnostic_used:
+                num_curr_diagnostic = num_each_diagnostic[curr_diagnostic]
+
+                for i in range(num_curr_diagnostic):
+                    A_matrix[row_idx,j] = response_constructor[curr_diagnostic](basis, i, j)
+                    row_idx += 1
+
         return A_matrix
 
     def _subtract_vacuum_signal(self, 
-            flux_measured, tangent_measured, normal_measured, exp_Ip,
-            vac_flux, vac_tangent, vac_normal
+            diagnostic_used, exp_signal, vac_signal
             ):
         '''
         Subtract vacuum signals from the measurements. 
@@ -412,22 +362,21 @@ class PlasmaModel:
         This is done because the coefficients of reconstructions are purely associated
         to J_phi of the plasma
         '''
+        b_vector =[]
+        for diagnostic in diagnostic_used:
+            plasma_signal = exp_signal[diagnostic] - vac_signal[diagnostic]
 
-        # BUG: should -1 be multiplied to everything?
-        b_flux = -1 * np.array(flux_measured) - np.array(vac_flux) # psi = -poloidal_flux / 2pi
-        b_tangent = np.array(tangent_measured) - np.array(vac_tangent)
-        b_normal = np.array(normal_measured) - np.array(vac_normal)
-        b_Ip = np.array([exp_Ip])
+            # NOTE: TT1 installation error => sign flip
+            if diagnostic == 'b_tangential' or diagnostic == 'b_normal':
+                plasma_signal[[-2,-1]] *= -1
 
-        # NOTE: TT1 installation error => sign flip
-        b_tangent[[-2,-1]] *= -1
-        b_normal[[-2,-1]] *= -1
+            b_vector.append(
+                plasma_signal
+            )
 
-        b_vector = np.concatenate([b_flux, b_tangent, b_normal, b_Ip])
-
-        self.vac_flux, self.vac_tangent, self.vac_normal = vac_flux, vac_tangent, vac_normal
-
+        b_vector = np.concatenate(b_vector)
         return b_vector
+
 
     def calc_bcentr(self, It):
         """
@@ -484,11 +433,8 @@ class PlasmaModel:
         return A_g / sigma_g2[:, None], d / sigma_g2
 
     def optimize_parameters(self, 
-        psi_n, exp_Ip, 
-        flux_measured, tangent_measured, normal_measured,
-        vac_flux, vac_tangent, vac_normal,
-        G_flux, G_bprobe, 
-        noise_flux=1.0, noise_tangent=1.0, noise_normal=1.0, noise_Ip=1.0, 
+        psi_n: np.ndarray,
+        constraint_class,
         g_constraint=None,
         ):
         """
@@ -502,10 +448,7 @@ class PlasmaModel:
         :param vac_flux: Array of vacuum flux at the flux loops
         :param vac_tangent: Array of vacuum magnetic field at the B-probes
         :param G_flux: 3D array of Green's functions for the flux loops
-        :param G_bprobe: 3D array of Green's functions for the B-probes
-        :param noise_flux: Estimated uncertainty for flux loops [Webers]
-        :param noise_tangent: Estimated uncertainty for B-probes [Tesla]
-        :param noise_Ip: Estimated uncertainty for total plasma current [Amperes]
+        :param weights: weights of all diagnostics used
         :param g_constraint: None (default, behavior unchanged) or a dict describing a weak
                              (weighted) constraint on g = R*B_phi along the midplane row nz//2:
                                'r_idx'   : radial grid indices of the constrained points
@@ -517,37 +460,41 @@ class PlasmaModel:
 
         if len(np.diag(self.L)) != self.num_basis:
             raise ValueError("Unmatching shape between L and number of basis")
+        diagnostic_used = constraint_class._diagnostic_used
+        weights = constraint_class.weights
+        exp_signal = constraint_class._exp_signal
+        vac_signal = constraint_class._vac_signal
+        response_constructor = constraint_class._response_constructor
+
 
         # 1. Setup Weights (1 / sigma)
-
-        w_total = self._setup_weights(
-            flux_measured, tangent_measured,normal_measured,
-            noise_flux, noise_tangent, noise_normal, noise_Ip
-        )
-        self.w_total = w_total
+        self.w_total = weights
         
         # 2. Setup Basis Functions (Evaluated only inside the plasma)
         bases = self._setup_basis_functions(psi_n)
         self.bases = bases
         
         # 3. Build the Response Matrix (A)
-        dA = self.grid.dr * self.grid.dz
+        num_each_diagnostic = {
+            name: len(exp_signal[name])
+            for name in diagnostic_used
+        }
+
         A_matrix = self._build_A(
-            w_total, flux_measured, tangent_measured,
-            G_flux, G_bprobe, dA, bases
+            num_each_diagnostic, diagnostic_used,
+            response_constructor, bases
             )
         self.A = A_matrix
             
         # 4. Prepare the Measurement Vector (b) -> Plasma signal only
         b_vector = self._subtract_vacuum_signal(
-            flux_measured, tangent_measured, normal_measured, exp_Ip, 
-            vac_flux, vac_tangent, vac_normal
+            diagnostic_used, exp_signal, vac_signal
             )
         self.b_vector = b_vector
         
         # 5. Apply Weights and Solve using SVD
-        A_weighted = A_matrix * w_total[:, np.newaxis]
-        b_weighted = b_vector * w_total
+        A_weighted = A_matrix * self.w_total[:, np.newaxis]
+        b_weighted = b_vector * self.w_total
         self.A_weighted, self.b_weighted = A_weighted, b_weighted
         
         # 5b. Weak g constraint rows (soft rows weighted by 1/sigma, like the diagnostics).

@@ -16,6 +16,7 @@ from data_io.tt1_data_handling import TT1Machine
 from core.green_matrix import GreenMatrixGenerator
 from core.equilibrium_grid import EquilibriumGrid
 from core.safety_factor import compute_q_profile, trace_surface
+from core.weight import calc_sigma_preshot
 from reconstruction.plasma_model import PlasmaModel
 from reconstruction.extremum_solver import NewtonExtremum
 
@@ -26,6 +27,116 @@ class EFIT:
 
     The class's parameter <param> can be assigned directly with EFIT.<param> = <new_param>
     """
+
+    class ConstraintDiagnostic:
+        """
+        Store necessarcy information of diagnostics used to constraints
+        optimization in PlasmaModel
+        """
+
+        def __init__(self, efit):
+            self.efit = efit
+            self._diagnostic_used = []
+
+            self.individual_weights = {}
+            self.weights = np.array([], dtype=float)
+
+            # convert raw snapshot data to _exp_signal for optimization
+            self._exp_function = {}
+            # calculate vacuum signal to _vac_signal
+            self._vac_function = {}
+            # construct response matrix
+            self._response_constructor = {}
+
+            self._exp_signal = {}
+            self._vac_signal = {}
+
+            self._num_total_diagnostic = 0
+            self._num_each_diagnostic = {}
+
+        def _add_diagnostic(
+            self, name: str, weights: np.ndarray,
+            exp_function: Callable,
+            vac_function: Callable,
+            response_constructor: Callable
+            ):
+
+            self._diagnostic_used.append(name)
+
+            self.change_weights(name, weights)
+
+            self._exp_function[name] = exp_function
+            self._vac_function[name] = vac_function
+            self._response_constructor[name] = response_constructor
+
+            num_new_diagnostic = len(weights)
+            self._num_total_diagnostic += num_new_diagnostic
+            self._num_each_diagnostic[name] = num_new_diagnostic
+
+            return
+
+        def update_signal(self, name):
+            self._exp_signal[name] = self._exp_function[name](self.efit.snapshot)
+            self._vac_signal[name] = self._vac_function[name](self.efit.snapshot)
+            return
+
+        def change_weights(self, name, new_weight):
+            self.individual_weights[name] = new_weight
+
+            weights = []
+            for i in self._diagnostic_used:
+                for w in self.individual_weights[i]:
+                    weights.append(w)
+
+            self.weights = np.asarray(weights, dtype=float)
+
+        def _print_constraint_info(self, print_individual_weights=False):
+            print()
+            print('=' * 80)
+            print('                 EFIT CONSTRAINT INFORMATION')
+            print('=' * 80)
+
+            if not self._diagnostic_used:
+                print('No diagnostics have been added.')
+                print('=' * 80)
+                return
+
+            print(f'Total number of diagnostic types : {len(self._diagnostic_used)}')
+            print(f'Total number of constraints      : {self._num_total_diagnostic}')
+            print(f'Total number of weights          : {len(self.weights)}')
+
+            print('-' * 80)
+            print(f'{"Diagnostic":<20} {"N constraints":>15} {"N weights":>12}')
+            print('-' * 80)
+
+            for name in self._diagnostic_used:
+                num_constraints = self._num_each_diagnostic[name]
+                num_weights = len(self.individual_weights[name])
+
+                print(
+                    f'{name:<20} '
+                    f'{num_constraints:>15} '
+                    f'{num_weights:>12}'
+                )
+
+            print('-' * 80)
+
+            print(f'Weights shape : {self.weights.shape}')
+
+            if print_individual_weights:
+                print('\nIndividual diagnostic weights:')
+                print('-' * 80)
+
+                for name in self._diagnostic_used:
+                    print(f'\n{name}:')
+
+                    for i, weight in enumerate(self.individual_weights[name]):
+                        print(f'    Weight [{i:>3}] = {weight:.6e}')
+
+            print('-' * 80)
+            print(f'All weights : {self.weights}')
+            print('=' * 80)
+
     # default parameters for initialization
     def default_plasma_current_density_profile(self, R, Z, R_center, Z_center, a_minor_guess=0.10):
         """
@@ -186,6 +297,10 @@ class EFIT:
             + ["Ip"]
         )
 
+        self.diagnostic_used = [
+            'flux_loops', 'b_tangential', 'b_normal', 'Ip'
+        ]
+
         # index of nearest R grid for HCN line of sight
         hcn_r = [h.position1.r for h in self.tt1.interferometer.hcns]
         self.i_hcn = [np.abs(self.grid.r_1d - r).argmin() for r in hcn_r]
@@ -201,21 +316,63 @@ class EFIT:
 
         self.hcn_chord_length = 0.8
 
-    def set_sigma(self,sigma, print_weights=False):
-        (sigma_flux, sigma_tangent, sigma_normal, sigma_Ip) = sigma
+        # internal attributes
+        self._exp_signal = {}
+        self._vac_signal = {}
+        self._response_constructor = {
+            'flux_loops': self._build_flux_response,
+            'b_tangential': self._build_tangential_response,
+            'b_normal': self._build_normal_response,
+            'Ip': self._build_ip_response
+        }
 
-        self.noise_flux = lambda exp_flux: sigma_flux
-        self.noise_tangent = lambda exp_bprobe: sigma_tangent
-        self.noise_normal = lambda exp_bprobe: sigma_normal
-        self.noise_Ip = lambda exp_Ip: sigma_Ip
+        # setup weights
+        # sigma indices => sigma_flux, sigma_tangent, sigma_normal, sigma_Ip
+        sigma = calc_sigma_preshot(self)[0]
+        # self.set_sigma(sigma, print_weights=False)
 
-        self.weights = 1/np.concatenate(
-            (self.noise_flux(0), self.noise_tangent(0), self.noise_normal(0), [self.noise_Ip(0)])
+        # setup constraint class
+        self.constraint = self.ConstraintDiagnostic(self)
+
+        self.constraint._add_diagnostic(
+            name = 'flux_loops',
+            weights = 1/sigma[0],
+            exp_function = (
+                lambda snapshot: -1 * np.asarray(snapshot["flux_loops"])[self.flux_loop_indices]
+                ),
+            vac_function = lambda *_ : self.vac_loops,
+            response_constructor = self._build_flux_response
+            )
+        self.constraint._add_diagnostic(
+            name = 'b_tangential',
+            weights = 1/sigma[1],
+            exp_function = (
+                lambda snapshot: np.asarray(snapshot["b_tangential"])[self.probe_indices]
+            ),
+            vac_function = lambda *_ : self.vac_tangent,
+            response_constructor = self._build_tangential_response
+        )
+        self.constraint._add_diagnostic(
+            name = 'b_normal',
+            weights = 1/(sigma[2] * 100.0),
+            exp_function = (
+                lambda snapshot: np.asarray(snapshot["b_normal"])[self.probe_indices]
+            ),
+            vac_function = lambda *_ : self.vac_normal,
+            response_constructor = self._build_normal_response
+        )
+        self.constraint._add_diagnostic(
+            name = 'Ip',
+            weights = [0],
+            exp_function = (
+                lambda snapshot: np.asarray([snapshot["Ip"][0]])
+            ),
+            vac_function = lambda *_ : 0, # assume ip not affected by vaccum signal
+            response_constructor = self._build_ip_response
         )
 
-        if print_weights:
-            for diagnostic, weight in zip(self.diagnostic_names, self.weights):
-                print(f"{diagnostic}: weight = {weight:.6e}")
+    def print_weight_info(self, print_individual_weights=False):
+        self.constraint._print_constraint_info(print_individual_weights)
 
     def load_snapshot(self, time:float) -> None:
         """
@@ -261,6 +418,45 @@ class EFIT:
                 for coil in self.tt1.pf_active.coil
             ]
         return self._pf_geometry
+
+    ### Functions to build response matrix in PlasmaModel ###
+
+    ## flux loops response matrix constructor ##
+    def _build_flux_response(self, basis, flux_loop_idx, *_):
+        return np.sum(
+            self.G_flux[flux_loop_idx] * basis * self.grid.dA
+        )
+
+    ## Magnetic probes projection function ##
+
+    def _tangent_projection(self, g_br, g_bz, theta):
+        return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
+
+    def _normal_projection(self, g_br, g_bz, theta):
+        return ((-g_br * np.sin(theta)) - (g_bz * np.cos(theta)))*-1
+
+    def _projection_helper(self, basis, probe_idx, projection_function):
+        theta = self.bprobe_pos[probe_idx][-1]
+        return np.sum(
+            projection_function(
+                self.G_bprobe[probe_idx][...,0],
+                self.G_bprobe[probe_idx][...,1],
+                theta
+            ) * basis * self.grid.dA
+        )
+
+    ## Magnetic probes response matrix constructor ##
+    def _build_tangential_response(self, basis, probe_idx, *_):
+        return self._projection_helper(basis, probe_idx, self._tangent_projection)
+
+    def _build_normal_response(self, basis, probe_idx, *_):
+        return self._projection_helper(basis, probe_idx, self._normal_projection)
+
+    ## Ip response matrix constructor ##
+    def _build_ip_response(self, basis, *_):
+        # use polymorphism (*_) becuase PlasmaModel call it with
+        # _build_ip_response(basis, i) same as other constructors
+        return np.sum(basis*self.grid.dA)
 
     ### Flux loops ###
     def _cal_G_pf_grid(self):
@@ -412,11 +608,11 @@ class EFIT:
         # region assign projection of function
         projection = projection.upper()
         if projection == 'GBPT':
-            projection_function = self.plasma._tangent_projection
+            projection_function = self._tangent_projection
             calibration_coeff = self._calibration_tangent
 
         elif projection == 'GBPN':
-            projection_function = self.plasma._normal_projection
+            projection_function = self._normal_projection
             calibration_coeff = self._calibration_normal
 
         else: raise ValueError('Unknown projection: Choose GBPT or GBPN')
@@ -550,11 +746,9 @@ class EFIT:
         if self.J_phi_scaled_init is None:
             self.J_phi_scaled_init = self.initialize_scaled_J(prev_R, prev_Z)
 
-        # --- extract experimental data ---
-        exp_flux = np.array(self.snapshot["flux_loops"])[self.flux_loop_indices]
-        exp_tangent = np.array(self.snapshot["b_tangential"])[self.probe_indices]
-        exp_normal = np.array(self.snapshot["b_normal"])[self.probe_indices]
-        exp_Ip = self.snapshot["Ip"][0]
+        # --- extract experimental and vacuum data ---
+        for diagnostic in self.constraint._diagnostic_used:
+            self.constraint.update_signal(diagnostic)
 
         g_constraint = None
         if self.g_constraint is not None:
@@ -586,14 +780,7 @@ class EFIT:
 
             params = self.plasma.optimize_parameters(
                 psi_total_n, 
-                # --- experimental values ---
-                exp_Ip, exp_flux, exp_tangent, exp_normal,
-                self.vac_loops, self.vac_tangent, self.vac_normal,
-                # --- green matrices ---
-                self.G_flux, self.G_bprobe,
-                # --- noise values ----
-                noise_flux=self.noise_flux(exp_flux), noise_tangent=self.noise_tangent(exp_tangent), 
-                noise_normal=self.noise_normal(exp_normal), noise_Ip=self.noise_Ip(exp_Ip),
+                self.constraint,
                 # --- optional weak g constraint ---
                 g_constraint=g_constraint,
             )
@@ -1243,6 +1430,66 @@ class EFIT:
 
         self.Lambda = self.beta + self.li/2
         return self.Lambda
+
+    ### External Constraint functions ###
+    def add_snapshot(self, group_name:str, load_arr: list[np.ndarray]):
+        '''
+        add external diagnostic data to snapshot
+
+        :param group_name: diagnostic group name
+        :param load_arr: list of numpy arrays where list[i][:,0] = time in seconds and list[i][:,1] = value
+        '''
+
+        if group_name in self.snapshot:
+            raise ValueError(f'Diagnostic {group_name} already exist in EFIT.snapshot')
+
+        time_mat, data_mat = [], []
+        for load in load_arr:
+
+            ndim = np.ndim(load)
+            if ndim != 2:
+                raise ValueError(f'load_arr must be of dimension 3: dim(load_arr)={ndim+1}')
+
+            time = load[:,0]
+            value = load[:,1]
+
+            time_mat.append(time)
+            data_mat.append(value)
+
+            if np.max(time > 1):
+                warnings.warn(
+                    '\033[91mmaximum time of new diagnsotic > 1s, Are you sure that the unit of time is in seconds?\033[0m'
+                )
+        self.snapshot = self.tt1._add_snapshot(group_name, time_mat, data_mat)
+        
+        return self.snapshot
+
+    def add_diagnostic_constraint(
+        self, name:str, load_arr: list[np.ndarray],
+        weights: np.ndarray, exp_function: Callable, vac_function: Callable,
+        response_constructor: Callable
+    ):
+        '''
+        Add new diagnostic data as constraint in optimization
+
+        :param name: name of diagnostic group
+        :param load_arr: list of numpy arrays where list[i][:,0] = time in seconds and list[i][:,1] = value
+        :param weights: array or list of weights to be used in optimization
+        '''
+        if len(weights) != len(load_arr):
+            raise ValueError(
+                f'''
+                Unmatching shape of weights and number of diagnostics.
+                {len(weights)=}, number of new diagnostics = {len(load_arr)}.
+                '''
+                )
+
+        self.add_snapshot(name, load_arr)
+
+        self.constraint._add_diagnostic(
+            name, weights, exp_function,
+            vac_function, response_constructor
+        )
 
     ### Plotting functions ###
     def draw_contourf(self, value, contour_label='', ax=None, draw_LCFS = True): 
