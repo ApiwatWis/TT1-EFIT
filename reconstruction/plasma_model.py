@@ -209,7 +209,7 @@ class PlasmaModel:
             )[0]
             for i in range(self.num_pressure_basis)
         ])
-        return np.abs(-self.delta_psi * np.dot(self.U[:self.num_pressure_basis], integral)) / self.eV_J
+        return -self.delta_psi * np.dot(self.U[:self.num_pressure_basis], integral) / self.eV_J
 
     def calc_plasma_pressure(self) -> np.ndarray:
         pressure = np.zeros_like(self.psi_n)
