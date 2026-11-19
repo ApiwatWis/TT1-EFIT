@@ -670,7 +670,8 @@ class EFIT:
 
         # scale current density according to measured plasma current from Rogowski coil
         measured_Ip = self.snapshot["Ip"][0]
-        self.J_phi_scaled = self.plasma.scale_current_to_measured_Ip(J_phi_initial, self.grid.dr, self.grid.dz, measured_Ip)
+        print(measured_Ip)
+        self.J_phi_scaled = self.plasma.scale_current_to_measured_Ip(J_phi_initial, self.grid.dr, self.grid.dz, 45e3)
         self.J_phi_scaled_init = self.J_phi_scaled
         return self.J_phi_scaled
 
@@ -968,6 +969,8 @@ class EFIT:
         # self.J_phi_scaled_init = self.J_phi_scaled
         self.psi_n, *_ = self._normalize_flux()
 
+        self.ip_reconstruct = (self.plasma.A @ self.plasma.U)[-1]
+
         return history_dict
 
     def axis_in_vessel(self, R, Z):
@@ -1025,7 +1028,7 @@ class EFIT:
         ]
 
         signal_names = [
-            *(f"flux_loops{i+1}" for i in range(5)),
+            *(f"FL{i}" for i in range(5)),
             *(f"GBP{i+1}T" for i in range(12)),
             *(f"GBP{i+1}N" for i in range(12)),
             "Ip",
@@ -1438,10 +1441,9 @@ class EFIT:
         Calculate beta poloidal 
         βₚ = 4 / (μ₀ Iₚ² R₀) ∫ p dV,  R₀ = plasma.R_geo
         '''
-
         self.beta = self.plasma.calc_beta_poloidal(
             self.plasma_pressure,
-            self.snapshot['Ip'][0]
+            self.ip_reconstruct
         )
 
         return self.beta
@@ -1451,7 +1453,7 @@ class EFIT:
 
         g = np.array([
             self.plasma.calc_beta_poloidal(
-                H_p[:,j].reshape(nr,nz), self.snapshot['Ip'][0]
+                H_p[:,j].reshape(nr,nz), self.ip_reconstruct
                 )
             for j in range(self.plasma.num_basis)
         ])
@@ -1463,7 +1465,7 @@ class EFIT:
         dA = self.grid.dr * self.grid.dz
         n_coeff = self.plasma.num_basis
 
-        Ip = self.snapshot['Ip'][0]
+        Ip = self.ip_reconstruct
         psi = self.psi_total
         psi_n = self.psi_n
 
@@ -1490,7 +1492,7 @@ class EFIT:
 
         self.li = self.plasma.calc_internal_inductance(
             self.psi_total, self.psi_n,
-            self.snapshot['Ip'][0]
+            self.ip_reconstruct
         )
 
         return self.li
