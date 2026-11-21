@@ -346,12 +346,12 @@ class TT1Machine:
         if FlipIVF:
             for i, coil in enumerate(self.pf_active.coil):
                 if "vf" in coil.name.lower():
-                    pf[i] *= -1
+                    pf[..., i] *= -1
 
         if FlipHDF:
             for i, coil in enumerate(self.pf_active.coil):
                 if 'hdf' in coil.name.lower():
-                    pf[i] *= -1
+                    pf[..., i] *= -1
 
         ip = self._interp_group("ip", self.time_point)
         # ip = self._correct_ip_hdf(pf, ip)
