@@ -330,7 +330,7 @@ class TT1Machine:
         ip_corrected[..., 0] += np.abs(hdf_sum_current)
         return ip_corrected
 
-    def get_snapshot(self, time_point: float | np.array[float], FlipIVF=False, FlipHDF=True):
+    def get_snapshot(self, time_point: float | np.array[float], FlipIVF=False, FlipHDF=False):
         """
         Interpolates the data at a specific time point.
         
@@ -343,14 +343,14 @@ class TT1Machine:
         self._build_interp_cache()
 
         pf = self._interp_group("pf", self.time_point)
-        if FlipIVF:
-            for i, coil in enumerate(self.pf_active.coil):
-                if "vf" in coil.name.lower():
-                    pf[..., i] *= -1
 
-        if FlipHDF:
-            for i, coil in enumerate(self.pf_active.coil):
-                if 'hdf' in coil.name.lower():
+        for i, coil in enumerate(self.pf_active.coil):
+            if FlipIVF and "vf" in coil.name.lower():
+                pf[..., i] *= -1
+
+            if 'hdf' in coil.name.lower():
+                pf[..., i] /= 5 # HDF coils has 5 turns. This division is validated with calibration coefficients of GBPT
+                if FlipHDF:
                     pf[..., i] *= -1
 
         ip = self._interp_group("ip", self.time_point)
