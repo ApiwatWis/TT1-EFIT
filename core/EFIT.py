@@ -38,7 +38,9 @@ class EFIT:
             self.efit = efit
             self._diagnostic_used = []
 
-            self.individual_weights = {}
+            self.individual_weights = {}      # weights actually used (exclusions applied)
+            self._base_weights = {}           # weights as requested (no exclusions)
+            self.excluded_channels = set()    # upper-case channel names
             self.weights = np.array([], dtype=float)
 
             # convert raw snapshot data to _exp_signal for optimization
@@ -80,15 +82,54 @@ class EFIT:
             self._vac_signal[name] = self._vac_function[name](self.efit.snapshot)
             return
 
+        def _exclusion_mask(self, name, n):
+            """Boolean mask of length n: True where the channel of diagnostic `name` is excluded."""
+            mask = np.zeros(n, dtype=bool)
+            if not self.excluded_channels:
+                return mask
+            all_names = [c.upper() for c in self.efit.diagnostic_names]
+            start = 0
+            for diag in self._diagnostic_used:
+                if diag == name:
+                    break
+                start += self._num_each_diagnostic[diag]
+            for k in range(n):
+                if all_names[start + k] in self.excluded_channels:
+                    mask[k] = True
+            return mask
+
         def change_weights(self, name, new_weight):
-            self.individual_weights[name] = new_weight
+            base = np.array(new_weight, dtype=float, copy=True)
+            self._base_weights[name] = base
 
-            weights = []
-            for i in self._diagnostic_used:
-                for w in self.individual_weights[i]:
-                    weights.append(w)
+            w = base.copy()
+            w[self._exclusion_mask(name, len(w))] = 0.0
+            self.individual_weights[name] = w
 
-            self.weights = np.asarray(weights, dtype=float)
+            self.weights = np.concatenate(
+                [self.individual_weights[d] for d in self._diagnostic_used]
+            ) if self._diagnostic_used else np.array([], dtype=float)
+
+
+        def exclude_channels(self, names=()):
+                """
+                Remove channels from the fit by setting their weight to 0 (the rows stay in the
+                matrices but contribute nothing). The exclusion is stored, so it persists through
+                later change_weights() calls.
+
+                :param names: channel names as in EFIT.diagnostic_names (case-insensitive).
+                    Replaces any earlier exclusion; exclude_channels([]) restores all.
+                """
+                all_names = [n.upper() for n in self.efit.diagnostic_names]
+                wanted = {n.upper() for n in names}
+                unknown = wanted - set(all_names)
+                if unknown:
+                    raise ValueError(
+                        f"Unknown channel(s): {sorted(unknown)}. Valid: {self.efit.diagnostic_names}")
+
+                self.excluded_channels = wanted
+                for diag in self._diagnostic_used:
+                    self.change_weights(diag, self._base_weights[diag])
 
         def _print_constraint_info(self, print_individual_weights=False):
             print()
@@ -658,7 +699,7 @@ class EFIT:
         return self.G_bprobe
 
     ### Plasma density profile J ###
-    def initialize_scaled_J(self, R_center, Z_center):
+    def initialize_scaled_J(self, R_center, Z_center, Ip_scale = 45e3):
         """
         Initialize plasma current density profile on the computational grid using experimental data and defined profile_funciton
         """
@@ -669,8 +710,6 @@ class EFIT:
         )
 
         # scale current density according to measured plasma current from Rogowski coil
-        measured_Ip = self.snapshot["Ip"][0]
-        print(measured_Ip)
         self.J_phi_scaled = self.plasma.scale_current_to_measured_Ip(J_phi_initial, self.grid.dr, self.grid.dz, 45e3)
         self.J_phi_scaled_init = self.J_phi_scaled
         return self.J_phi_scaled
