@@ -699,7 +699,7 @@ class EFIT:
         return self.G_bprobe
 
     ### Plasma density profile J ###
-    def initialize_scaled_J(self, R_center, Z_center, Ip_scale = 45e3):
+    def initialize_scaled_J(self, R_center, Z_center, Ip_scale = 35e3):
         """
         Initialize plasma current density profile on the computational grid using experimental data and defined profile_funciton
         """
