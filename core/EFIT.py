@@ -454,7 +454,7 @@ class EFIT:
                 (
                     np.array([e.r for e in coil.element], dtype=float),
                     np.array([e.z for e in coil.element], dtype=float),
-                    float(coil.turns),
+                    np.abs(float(coil.turns)),
                 )
                 for coil in self.tt1.pf_active.coil
             ]
@@ -710,7 +710,7 @@ class EFIT:
         )
 
         # scale current density according to measured plasma current from Rogowski coil
-        self.J_phi_scaled = self.plasma.scale_current_to_measured_Ip(J_phi_initial, self.grid.dr, self.grid.dz, 45e3)
+        self.J_phi_scaled = self.plasma.scale_current_to_measured_Ip(J_phi_initial, self.grid.dr, self.grid.dz, Ip_scale)
         self.J_phi_scaled_init = self.J_phi_scaled
         return self.J_phi_scaled
 
