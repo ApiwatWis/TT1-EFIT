@@ -813,27 +813,29 @@ class EFIT:
 
     def cal_J_centroid(self):
         """
-        Calculate the centroid location of current density
+        Current centroid over the poloidal cross-section (area-weighted):
+            R_c = ∫ J R dA / I0,  Z_c = ∫ J Z dA / I0,  I0 = ∫ J dA
         """
+        dA = self.grid.dA
+        J = self.J_phi_scaled
 
-        ip = np.sum(self.J_phi_scaled)
-        R_cen = np.sum(self.J_phi_scaled * self.grid.R) / ip
-        Z_cen = np.sum(self.J_phi_scaled * self.grid.Z) / ip
+        i0 = np.sum(J) * dA
+        R_cen = np.sum(J * self.grid.R) * dA / i0
+        Z_cen = np.sum(J * self.grid.Z) * dA / i0
 
         return R_cen, Z_cen
 
     def cal_J_centroid_sigma(self):
+        dA = self.grid.dA
         J = self.J_phi_scaled
         sigma_J = self.sigma_J
 
-        ip = np.sum(J)
+        i0 = np.sum(J) * dA
+        R_c, Z_c = self.cal_J_centroid()
 
-        # Current centroids
-        R_c = np.sum(J * self.grid.R) / ip
-        Z_c = np.sum(J * self.grid.Z) / ip
-
-        sigma_r = np.sqrt(np.sum(((self.grid.R - R_c) * sigma_J)**2)) / ip
-        sigma_z = np.sqrt(np.sum(((self.grid.Z - Z_c) * sigma_J)**2)) / ip
+        # dR_c/dJ_i = (R_i - R_c) dA / I0 ;  dZ_c/dJ_i = (Z_i - Z_c) dA / I0
+        sigma_r = np.sqrt(np.sum(((self.grid.R - R_c) * sigma_J * dA)**2)) / i0
+        sigma_z = np.sqrt(np.sum(((self.grid.Z - Z_c) * sigma_J * dA)**2)) / i0
 
         return sigma_r, sigma_z
     
