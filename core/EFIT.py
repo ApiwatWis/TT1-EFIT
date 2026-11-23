@@ -15,7 +15,7 @@ from matplotlib.ticker import ScalarFormatter
 from data_io.tt1_data_handling import TT1Machine
 from core.green_matrix import GreenMatrixGenerator
 from core.equilibrium_grid import EquilibriumGrid
-from core.safety_factor import compute_q_profile, trace_surface
+from core.safety_factor import compute_q_profile, trace_surface, arc_length_segments
 from core.weight import calc_sigma_preshot
 from reconstruction.plasma_model import PlasmaModel
 from reconstruction.extremum_solver import NewtonExtremum
@@ -1548,6 +1548,103 @@ class EFIT:
 
         self.Lambda = self.beta + self.li/2
         return self.Lambda
+
+    ### Virial relationship ###
+    
+    # Lambda = beta_p + l_i/2 from the virial relations (Martynov & Pustovitov,
+    # Phys. Plasmas 31, 082501 (2024), Eq. 36), using only the boundary poloidal
+    # field, not the pressure/current profiles:
+    #
+    #     4 beta_p + 2 l_i = S1 + S2 (1 + R_T/R0)   ->   Lambda = [S1 + S2 (1 + R_T/R0)] / 4
+    #
+    #     S_k = 1/(Bpa^2 Omega) * closed-integral over S_pl of Bp^2 (q_k . n) dS
+    #     q_1 = (R-R0) e_R + Z e_Z,  q_2 = R0 e_R,  q_3 = Z e_Z,  Bpa = mu0 Ip / L
+    #
+    # R_T needs p and B_t (not available from magnetics) -> R_T = R0 as in the paper.
+    # NOTE: The fundamental normalization (Bpa) of this paper is the generalization of Jardin's
+    # assumption of circular cross-section to calculate beta_p and li
+
+    def _virial_boundary(self):
+        '''
+        Traced LCFS (psi = psi_edge) and its per-segment geometry.
+        Segment i runs from boundary point i to point i+1 (closed contour).
+
+        returns R_mid, Z_mid, dl, n_R, n_Z, dZ, R_i, R_ip1 (one entry per segment)
+          R_mid, Z_mid : segment midpoint (major radius, height)
+          dl           : arc length of the segment (cubic Hermite fit)
+          n_R, n_Z     : components of the outward unit normal
+        '''
+        rb, zb = self._trace_flux_surface(self.cal_psi_edge())
+        pts = np.column_stack((rb, zb))
+
+        # trace_surface orders points by increasing angle about the axis, i.e.
+        # counter-clockwise in (R, Z). Guard against a reversed ordering (signed area < 0).
+        signed_area = 0.5 * np.sum(pts[:, 0] * np.roll(pts[:, 1], -1) - np.roll(pts[:, 0], -1) * pts[:, 1])
+        if signed_area < 0:
+            pts = pts[::-1]
+
+        nxt = np.roll(pts, -1, axis=0)
+        chord = nxt - pts                     # (dR, dZ) of each segment
+        ds = np.hypot(chord[:, 0], chord[:, 1])
+        mid = 0.5 * (pts + nxt)
+        dl = arc_length_segments(pts)
+
+        # unit tangent t = chord/ds; outward normal of a counter-clockwise contour is
+        # t rotated by -90 deg: (t_R, t_Z) -> (t_Z, -t_R)
+        n_R = chord[:, 1] / ds
+        n_Z = -chord[:, 0] / ds
+
+        return mid[:, 0], mid[:, 1], dl, n_R, n_Z, chord[:, 1], pts[:, 0], nxt[:, 0]
+
+    def _virial_plasma_volume(self):
+        '''Omega = 2 pi sum_p R_p dA over the grid points inside the plasma.'''
+        inside = self.plasma.inside_plasma
+        return 2.0 * np.pi * np.sum(self.grid.R[inside]) * self.grid.dA
+
+    def cal_shafranov_integrals(self):
+        '''
+        Shafranov integrals S1, S2, S3 (paper Eq. 12) and the normalisation quantities.
+        Sets self.S1, self.S2, self.S3 and returns them.
+        '''
+        spl = self.newton_solver.spl
+        R_mid, Z_mid, dl, n_R, n_Z, _, _, _ = self._virial_boundary()
+        R0 = self.plasma._get_R0()
+        omega = self._virial_plasma_volume()
+
+        # poloidal field on the boundary, Bp = |grad psi| / R  (psi per radian)
+        dpsi_dR = spl.ev(R_mid, Z_mid, dx=1, dy=0)
+        dpsi_dZ = spl.ev(R_mid, Z_mid, dx=0, dy=1)
+        Bp = np.hypot(dpsi_dR, dpsi_dZ) / R_mid
+
+        # normalising field, Eq. 15: Bpa = mu0 Ip / L, L = poloidal length of the boundary
+        L = np.sum(dl)
+        Bpa = self.plasma.mu0 * abs(self.ip_reconstruct) / L
+
+        # Area of the ring swept by each boundary segment when rotated about the torus
+        # axis: circumference 2 pi R times width dl. Weight of each segment in the integral.
+        dS = 2.0 * np.pi * R_mid * dl
+        w = Bp**2 * dS / (Bpa**2 * omega)
+
+        # q_k . n in components (both vectors lie in the R-Z plane)
+        q1_n = (R_mid - R0) * n_R + Z_mid * n_Z    # q1 = (R - R0) e_R + Z e_Z
+        q2_n = R0 * n_R                            # q2 = R0 e_R
+        q3_n = Z_mid * n_Z                         # q3 = Z e_Z
+
+        self.S1, self.S2, self.S3 = np.sum(w * q1_n), np.sum(w * q2_n), np.sum(w * q3_n)
+
+        return self.S1, self.S2, self.S3
+
+    def cal_Lambda_virial(self, RT_over_R0=1.0):
+        '''
+        Lambda = beta_p + l_i/2 from Eq. 36, paper normalisation.
+        Sets self.Lambda_virial (paper normalisation) and self.Lambda_virial_R0
+        (rescaled to the R0 normalisation of cal_Lambda(), for direct comparison).
+        '''
+        S1, S2, _ = self.cal_shafranov_integrals()
+
+        self.Lambda_virial = 0.25 * (S1 + S2 * (1.0 + RT_over_R0))
+
+        return self.Lambda_virial
 
     ### External Constraint functions ###
     def add_snapshot(self, group_name:str, load_arr: list[np.ndarray]):
