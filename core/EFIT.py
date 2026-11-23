@@ -1116,8 +1116,8 @@ class EFIT:
             plasma_disp[i] = [
                 self.R_axis, self.Z_axis, self.a_minor, self.R_err, self.Z_err, 
                 self.J_Rc, self.J_Zc, self.J_Rc_err, self.J_Zc_err,
-                self.beta, self.li, self.Lambda,
-                self.beta_err, self.li_err, self.Lambda_err,
+                self.beta, self.li, self.Lambda_virial,
+                self.beta_err, self.li_err, self.Lambda_virial_err,
                 chi['chi2'], chi['chi2_nu'], chi['P_eff'], chi['M']
             ]
             residual_norm[i] = [
@@ -1236,7 +1236,7 @@ class EFIT:
 
         self.cal_beta_p()
         self.cal_li()
-        self.cal_Lambda()
+        self.cal_Lambda_virial()
 
         # --- record uncertainties of quantities
         try:
@@ -1252,6 +1252,9 @@ class EFIT:
 
             self.R_err, self.Z_err = self.newton_solver.location_error(self.sigma_psi)
 
+            # virial Lambda (perturbs psi through newton_solver.update_psi and restores it)
+            self.Lambda_virial_err = self.cal_Lambda_virial_sigma(cov_u, H_u)
+
 
             self.linAlgError = False
 
@@ -1263,11 +1266,9 @@ class EFIT:
             self.cov_u = None
             self.R_err, self.Z_err = np.inf, np.inf
             self.beta_err, self.li_err = np.inf, np.inf
+            self.Lambda_virial_err = np.inf
 
             self.linAlGError = True
-
-        # Lambda = beta + li/2 -> simple (worst-case) sum of the uncertainties
-        self.Lambda_err = self.beta_err + self.li_err / 2
 
         self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
 
@@ -1550,7 +1551,6 @@ class EFIT:
         return self.Lambda
 
     ### Virial relationship ###
-    
     # Lambda = beta_p + l_i/2 from the virial relations (Martynov & Pustovitov,
     # Phys. Plasmas 31, 082501 (2024), Eq. 36), using only the boundary poloidal
     # field, not the pressure/current profiles:
@@ -1561,12 +1561,12 @@ class EFIT:
     #     q_1 = (R-R0) e_R + Z e_Z,  q_2 = R0 e_R,  q_3 = Z e_Z,  Bpa = mu0 Ip / L
     #
     # R_T needs p and B_t (not available from magnetics) -> R_T = R0 as in the paper.
-    # NOTE: The fundamental normalization (Bpa) of this paper is the generalization of Jardin's
-    # assumption of circular cross-section to calculate beta_p and li
+    # NOTE: Lambda_virial is in the paper's normalisation (Bpa = mu0 Ip / L).
 
-    def _virial_boundary(self):
+    def _virial_boundary(self, psi_edge=None):
         '''
-        Traced LCFS (psi = psi_edge) and its per-segment geometry.
+        Traced LCFS (psi = psi_edge, default cal_psi_edge()) from the current
+        self.newton_solver.spl and its per-segment geometry.
         Segment i runs from boundary point i to point i+1 (closed contour).
 
         returns R_mid, Z_mid, dl, n_R, n_Z, dZ, R_i, R_ip1 (one entry per segment)
@@ -1574,7 +1574,11 @@ class EFIT:
           dl           : arc length of the segment (cubic Hermite fit)
           n_R, n_Z     : components of the outward unit normal
         '''
-        rb, zb = self._trace_flux_surface(self.cal_psi_edge())
+        level = self.cal_psi_edge() if psi_edge is None else psi_edge
+        rb, zb = self._trace_flux_surface(level)
+        # trace_surface casts 128 rays; too many missing rays gives a distorted polygon
+        if len(rb) < 115:
+            raise RuntimeError('virial: LCFS trace failed (too few boundary points)')
         pts = np.column_stack((rb, zb))
 
         # trace_surface orders points by increasing angle about the axis, i.e.
@@ -1601,15 +1605,22 @@ class EFIT:
         inside = self.plasma.inside_plasma
         return 2.0 * np.pi * np.sum(self.grid.R[inside]) * self.grid.dA
 
-    def cal_shafranov_integrals(self):
+    def _virial_eval(self, psi_edge, ip, omega=None):
         '''
-        Shafranov integrals S1, S2, S3 (paper Eq. 12) and the normalisation quantities.
-        Sets self.S1, self.S2, self.S3 and returns them.
+        S1, S2, S3 (paper Eq. 12) for the LCFS psi = psi_edge of the current
+        self.newton_solver.spl and plasma current ip.
+        omega : plasma volume; None -> volume of the boundary polygon pi * closed-int R^2 dZ
+                (smooth in psi, needed for finite-difference derivatives; a grid mask
+                is piecewise constant)
+
+        returns S1, S2, S3, L (poloidal boundary length), omega
         '''
         spl = self.newton_solver.spl
-        R_mid, Z_mid, dl, n_R, n_Z, _, _, _ = self._virial_boundary()
+        R_mid, Z_mid, dl, n_R, n_Z, dZ, R_i, R_ip1 = self._virial_boundary(psi_edge)
         R0 = self.plasma._get_R0()
-        omega = self._virial_plasma_volume()
+
+        if omega is None:
+            omega = np.pi * np.sum((R_i**2 + R_i * R_ip1 + R_ip1**2) / 3.0 * dZ)
 
         # poloidal field on the boundary, Bp = |grad psi| / R  (psi per radian)
         dpsi_dR = spl.ev(R_mid, Z_mid, dx=1, dy=0)
@@ -1618,7 +1629,7 @@ class EFIT:
 
         # normalising field, Eq. 15: Bpa = mu0 Ip / L, L = poloidal length of the boundary
         L = np.sum(dl)
-        Bpa = self.plasma.mu0 * abs(self.ip_reconstruct) / L
+        Bpa = self.plasma.mu0 * abs(ip) / L
 
         # Area of the ring swept by each boundary segment when rotated about the torus
         # axis: circumference 2 pi R times width dl. Weight of each segment in the integral.
@@ -1630,21 +1641,99 @@ class EFIT:
         q2_n = R0 * n_R                            # q2 = R0 e_R
         q3_n = Z_mid * n_Z                         # q3 = Z e_Z
 
-        self.S1, self.S2, self.S3 = np.sum(w * q1_n), np.sum(w * q2_n), np.sum(w * q3_n)
+        return np.sum(w * q1_n), np.sum(w * q2_n), np.sum(w * q3_n), L, omega
+
+    def cal_shafranov_integrals(self):
+        '''
+        Shafranov integrals S1, S2, S3 (paper Eq. 12) for the current reconstruction,
+        with the grid-sum plasma volume. Sets self.S1, self.S2, self.S3 and returns them.
+        '''
+        omega = self._virial_plasma_volume()
+        self.S1, self.S2, self.S3, _, _ = self._virial_eval(
+            self.cal_psi_edge(), self.ip_reconstruct, omega
+        )
 
         return self.S1, self.S2, self.S3
 
     def cal_Lambda_virial(self, RT_over_R0=1.0):
         '''
-        Lambda = beta_p + l_i/2 from Eq. 36, paper normalisation.
-        Sets self.Lambda_virial (paper normalisation) and self.Lambda_virial_R0
-        (rescaled to the R0 normalisation of cal_Lambda(), for direct comparison).
+        Lambda = beta_p + l_i/2 from Eq. 36 (paper normalisation).
+        Sets self.Lambda_virial and returns it.
         '''
-        S1, S2, _ = self.cal_shafranov_integrals()
+        try:
+            S1, S2, _ = self.cal_shafranov_integrals()
+        except RuntimeError:
+            self.Lambda_virial = np.nan
+            return self.Lambda_virial
 
         self.Lambda_virial = 0.25 * (S1 + S2 * (1.0 + RT_over_R0))
 
         return self.Lambda_virial
+
+    def _virial_psi_edge(self, psi):
+        '''psi_edge of an arbitrary total-flux field (same rule as cal_psi_edge, no side effects).'''
+        psi_interp = interp.RegularGridInterpolator((self.grid.r_1d, self.grid.z_1d), psi)
+        return np.min(psi_interp((self.lim_inner_surface_r, self.lim_inner_surface_z)))
+
+    def cal_Lambda_virial_sigma(self, cov_u, H_u, RT_over_R0=1.0, rel_step=1e-3):
+        '''
+        1-sigma uncertainty of Lambda_virial from the coefficient covariance cov_u:
+
+            sigma^2 = g^T cov_u g,    g_j = d Lambda_virial / d U_j
+
+        Lambda_virial depends on U through psi (boundary location, Bp) and Ip = (A U)[-1].
+        Lambda is NOT quadratic in psi (unlike l_i), so g_j is a central difference with a
+        small step: psi -> psi +/- h_j * dpsi/dU_j, Ip -> Ip +/- h_j * dIp/dU_j, with h_j chosen
+        so the largest flux change is rel_step * |psi_edge - psi_axis|.
+        Sets self.Lambda_virial_err and returns it.
+        Only the reconstruction uncertainty is propagated; the R_T = R0 approximation of
+        Eq. 36 is a systematic error and is not included.
+        '''
+        nr, nz = self.grid.nr, self.grid.nz
+        dA = self.grid.dr * self.grid.dz
+        n_coeff = self.plasma.num_basis
+
+        # flux and Ip change per unit coefficient (same chain as cal_li_sigma)
+        G = self.G_plasma_matrix.reshape(nr * nz, nr * nz)
+        dpsi_dU = dA * G @ H_u
+        dip_dU = self.plasma.A[-1, :]
+
+        inside = self.plasma.inside_plasma
+        psi_scale = abs(self.psi_edge - self.psi_axis)
+
+        def lam(psi, ip):
+            self.newton_solver.update_psi(psi)      # rebuild the spline for the perturbed psi
+            S1, S2, _, _, _ = self._virial_eval(self._virial_psi_edge(psi), ip)
+            return 0.25 * (S1 + S2 * (1.0 + RT_over_R0))
+
+        g = np.zeros(n_coeff)
+        failed = False
+        try:
+            for j in range(n_coeff):
+                d = dpsi_dU[:, j].reshape(nr, nz)
+                d_max = np.max(np.abs(d[inside]))
+                h_psi = rel_step * psi_scale / d_max if d_max > 0 else np.inf
+                h_ip = rel_step * abs(self.ip_reconstruct) / abs(dip_dU[j]) if dip_dU[j] != 0 else np.inf
+                h = min(h_psi, h_ip)
+                if not np.isfinite(h):
+                    continue    # coefficient does not enter psi or Ip
+
+                plus = lam(self.psi_total + h * d, self.ip_reconstruct + h * dip_dU[j])
+                minus = lam(self.psi_total - h * d, self.ip_reconstruct - h * dip_dU[j])
+                g[j] = (plus - minus) / (2.0 * h)
+        except RuntimeError:                                # boundary trace failed
+            failed = True
+        finally:
+            self.newton_solver.update_psi(self.psi_total)   # always restore the solver state
+
+        if failed:
+            self.Lambda_virial_err = np.nan
+            return self.Lambda_virial_err
+
+        self.Lambda_virial_err = np.sqrt(max(g @ cov_u @ g, 0.0))
+
+        return self.Lambda_virial_err
+
 
     ### External Constraint functions ###
     def add_snapshot(self, group_name:str, load_arr: list[np.ndarray]):
