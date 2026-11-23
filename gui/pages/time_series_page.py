@@ -83,7 +83,7 @@ ERROR_SIGNALS = {
 }
 
 # error-bar signals without a fixed Y range (Y limits follow value +- error)
-AUTOSCALE_ERROR_SIGNALS = ("beta", "li", "Shafranov Lambda")
+AUTOSCALE_ERROR_SIGNALS = []
 
 # EFIT stores diagnostic series under suffixed keys:
 #   solver.opt_signal[f"{name}_opt"]        -> model
@@ -658,6 +658,10 @@ class TimeSeriesPage(QWidget):
                         linestyle="--",
                         linewidth=1,
                     )
+
+                elif name in ("Shafranov Lambda", "beta", "li"):
+                    ax.set_ylim(0, 5)
+
 
             # =================================================
             # Diagnostic signal

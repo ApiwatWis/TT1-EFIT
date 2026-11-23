@@ -192,7 +192,7 @@ class EquilibriumPage(QWidget):
         else:
             self.beta_poloidal_label.setText(f"{self.solver.beta:.3f} ± {self.solver.beta_err:.3f}")
             self.li_label.setText(f"{self.solver.li:.3f} ± {self.solver.li_err:.3f}")
-            self.Lambda_label.setText(f"{self.solver.Lambda:.3f} ± {self.solver.Lambda_err:.3f}")
+            self.Lambda_label.setText(f"{self.solver.Lambda_virial:.3f} ± {self.solver.Lambda_virial_err:.3f}")
 
     def update_optimization_values(self):
 
