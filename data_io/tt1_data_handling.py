@@ -348,10 +348,8 @@ class TT1Machine:
             if FlipIVF and "vf" in coil.name.lower():
                 pf[..., i] *= -1
 
-            if 'hdf' in coil.name.lower():
-                pf[..., i] /= 5 # HDF coils has 5 turns. This division is validated with calibration coefficients of GBPT
-                if FlipHDF:
-                    pf[..., i] *= -1
+            if FlipHDF and 'hdf' in coil.name.lower():
+                pf[..., i] *= -1
 
         ip = self._interp_group("ip", self.time_point)
         # ip = self._correct_ip_hdf(pf, ip)
