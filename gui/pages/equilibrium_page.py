@@ -185,13 +185,9 @@ class EquilibriumPage(QWidget):
     def update_plasma_parameters(self):
 
         if self.solver is None:
-            self.beta_poloidal_label.setText("X")
-            self.li_label.setText("X")
             self.Lambda_label.setText("X")
 
         else:
-            self.beta_poloidal_label.setText(f"{self.solver.beta:.3f} ± {self.solver.beta_err:.3f}")
-            self.li_label.setText(f"{self.solver.li:.3f} ± {self.solver.li_err:.3f}")
             self.Lambda_label.setText(f"{self.solver.Lambda_virial:.3f} ± {self.solver.Lambda_virial_err:.3f}")
 
     def update_optimization_values(self):
@@ -267,13 +263,9 @@ class EquilibriumPage(QWidget):
         # -------------------------------------------------
         self.add_section_header(layout, "EQUILIBRIUM")
 
-        self.beta_poloidal_label = QLabel("X")
-        self.li_label = QLabel("X")
         self.Lambda_label = QLabel("X")
 
-        self.add_item(layout, "βp", self.beta_poloidal_label)
-        self.add_item(layout, "li", self.li_label)
-        self.add_item(layout, "Λ", self.Lambda_label)
+        self.add_item(layout, "βp + li/2", self.Lambda_label)
 
         self.update_plasma_parameters()
 
@@ -347,11 +339,9 @@ class EquilibriumPage(QWidget):
 
         self.psi_canvas, self.psi_figure = self.create_canvas()
         self.current_canvas, self.current_figure = self.create_canvas()
-        self.pressure_canvas, self.pressure_figure = self.create_canvas()
 
         layout.addWidget(self.psi_canvas, 0, 0)
         layout.addWidget(self.current_canvas, 0, 1)
-        layout.addWidget(self.pressure_canvas, 0, 2)
 
         # -------------------------------------------------
         # Corresponding error plots
@@ -359,11 +349,9 @@ class EquilibriumPage(QWidget):
 
         self.psi_error_canvas, self.psi_error_figure = self.create_canvas()
         self.current_error_canvas, self.current_error_figure = self.create_canvas()
-        self.pressure_error_canvas, self.pressure_error_figure = self.create_canvas()
 
         layout.addWidget(self.psi_error_canvas, 1, 0)
         layout.addWidget(self.current_error_canvas, 1, 1)
-        layout.addWidget(self.pressure_error_canvas, 1, 2)
 
         # -------------------------------------------------
         # Convergence and residual plots
@@ -381,7 +369,7 @@ class EquilibriumPage(QWidget):
         bottom_layout.addWidget(self.delta_canvas)
         bottom_layout.addWidget(self.residual_canvas)
 
-        layout.addLayout(bottom_layout, 2, 0, 1, 3)
+        layout.addLayout(bottom_layout, 2, 0, 1, 2)
 
         # -------------------------------------------------
         # Row proportions
@@ -418,14 +406,10 @@ class EquilibriumPage(QWidget):
              self.solver.psi_total, "Poloidal Flux", r"$\psi$ [Wb/rad]"),
             (self.current_canvas, self.current_figure,
              self.solver.J_phi_scaled, "Current Density", r"$J_\phi$ [A/m$^2$]"),
-            (self.pressure_canvas, self.pressure_figure,
-             self.solver.plasma_pressure * self.solver.plasma.eV_J, "Pressure", r"$p$ [Pa]"),
             (self.psi_error_canvas, self.psi_error_figure,
              self.solver.sigma_psi, "Flux Uncertainty", r"$\sigma \psi$"),
             (self.current_error_canvas, self.current_error_figure,
              self.solver.sigma_J, "Current Uncertainty", r"$\sigma J_\phi$"),
-            (self.pressure_error_canvas, self.pressure_error_figure,
-             self.solver.sigma_pressure * self.solver.plasma.eV_J, "Pressure Uncertainty", r"$\sigma p$"),
         )
 
         for canvas, figure, values, title, contour_label in contour_plots:
