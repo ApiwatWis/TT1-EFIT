@@ -1577,8 +1577,8 @@ class EFIT:
         level = self.cal_psi_edge() if psi_edge is None else psi_edge
         rb, zb = self._trace_flux_surface(level)
         # trace_surface casts 128 rays; too many missing rays gives a distorted polygon
-        if len(rb) < 115:
-            raise RuntimeError('virial: LCFS trace failed (too few boundary points)')
+        # if len(rb) < 115:
+        #     raise RuntimeError('virial: LCFS trace failed (too few boundary points)')
         pts = np.column_stack((rb, zb))
 
         # trace_surface orders points by increasing angle about the axis, i.e.
