@@ -813,29 +813,35 @@ class EFIT:
 
     def cal_J_centroid(self):
         """
-        Current centroid over the poloidal cross-section (area-weighted):
-            R_c = ∫ J R dA / I0,  Z_c = ∫ J Z dA / I0,  I0 = ∫ J dA
+        Current centroid, volume-weighted (dV = 2π R dA), inside the plasma:
+            R_c = ∫ J R² dA / ∫ J R dA,   Z_c = ∫ J R Z dA / ∫ J R dA
         """
+        m = self.plasma.inside_plasma
         dA = self.grid.dA
-        J = self.J_phi_scaled
+        J = self.J_phi_scaled[m]
+        R = self.grid.R[m]
+        Z = self.grid.Z[m]
 
-        i0 = np.sum(J) * dA
-        R_cen = np.sum(J * self.grid.R) * dA / i0
-        Z_cen = np.sum(J * self.grid.Z) * dA / i0
+        d = np.sum(J * R) * dA
+        R_cen = np.sum(J * R * R) * dA / d
+        Z_cen = np.sum(J * R * Z) * dA / d
 
         return R_cen, Z_cen
 
     def cal_J_centroid_sigma(self):
+        m = self.plasma.inside_plasma
         dA = self.grid.dA
-        J = self.J_phi_scaled
-        sigma_J = self.sigma_J
+        J = self.J_phi_scaled[m]
+        R = self.grid.R[m]
+        Z = self.grid.Z[m]
+        sigma_J = self.sigma_J[m]
 
-        i0 = np.sum(J) * dA
+        d = np.sum(J * R) * dA
         R_c, Z_c = self.cal_J_centroid()
 
-        # dR_c/dJ_i = (R_i - R_c) dA / I0 ;  dZ_c/dJ_i = (Z_i - Z_c) dA / I0
-        sigma_r = np.sqrt(np.sum(((self.grid.R - R_c) * sigma_J * dA)**2)) / i0
-        sigma_z = np.sqrt(np.sum(((self.grid.Z - Z_c) * sigma_J * dA)**2)) / i0
+        # dR_c/dJ_i = R_i (R_i - R_c) dA / d ;  dZ_c/dJ_i = R_i (Z_i - Z_c) dA / d
+        sigma_r = np.sqrt(np.sum((R * (R - R_c) * sigma_J * dA)**2)) / d
+        sigma_z = np.sqrt(np.sum((R * (Z - Z_c) * sigma_J * dA)**2)) / d
 
         return sigma_r, sigma_z
     
