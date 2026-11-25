@@ -660,7 +660,7 @@ class TimeSeriesPage(QWidget):
                     )
 
                 elif name in ("Shafranov Lambda", "beta", "li"):
-                    ax.set_ylim(0, 5)
+                    ax.set_ylim(0, 3)
 
 
             # =================================================
