@@ -63,6 +63,10 @@ class PlasmaModel:
         self.vac_normal = None
 
 
+    def _eval_J_basis(self, R_in, psi_in):
+        # Jardin Eq. 4.53: J_phi = -(R p' + g g'/(mu0 R)); minus sign lives here only
+        return -np.array([basis(R_in, psi_in) for basis in self.all_basis])
+
     def set_basis(self, pressure_basis: list, toroidal_basis: list) -> None:
         """
         setup new basis for preesure and toroidal field functions. Also update total basis and respective numbers
@@ -187,17 +191,7 @@ class PlasmaModel:
         R_in = R_grid[self.inside_plasma]
         psi_n_in = psi_n[self.inside_plasma]
         
-        # --- calculate J_phi ---
-
-        computed_pressure_basis = np.array([basis(R_in, psi_n_in) for basis in self.pressure_basis])
-        computed_toroidal_basis = np.array([basis(R_in, psi_n_in) for basis in self.toroidal_basis])
-
-        # effect from pressure function (R factor already in basis)
-        pressure_effect = np.tensordot(self.U[:self.num_pressure_basis], computed_pressure_basis, axes=(0,0))
-        # effect from toroidal field function (1/(mu0*R)) factor alread in basis
-        toroidal_effect = np.tensordot(self.U[self.num_pressure_basis:], computed_toroidal_basis, axes=(0,0))
-
-        J_phi[self.inside_plasma] = pressure_effect + toroidal_effect
+        J_phi[self.inside_plasma] = self.U @ self._eval_J_basis(R_in, psi_n_in)        
         
         return J_phi
 
@@ -340,18 +334,11 @@ class PlasmaModel:
         return 2.0 * integral / (self.mu0**2 * Ip**2 * R0)
 
     def _setup_basis_functions(self, psi_n):
-          
         R_in = self.grid.R[self.inside_plasma]
         psi_in = psi_n[self.inside_plasma]
-
-        B = [
-            np.zeros_like(self.grid.R) for _ in range(self.num_basis)
-            ]
-
-        for i in range(self.num_basis): 
-            B[i][self.inside_plasma] = self.all_basis[i](R_in, psi_in)
-
-        return B
+        B = np.zeros((self.num_basis, *self.grid.R.shape))
+        B[:, self.inside_plasma] = self._eval_J_basis(R_in, psi_in)
+        return list(B)
     
     def _build_A(self,
             num_each_diagnostic, diagnostic_used,
