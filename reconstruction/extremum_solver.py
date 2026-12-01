@@ -67,6 +67,9 @@ class NewtonExtremum:
         self.extremum = None
         self.hessian_extremum = None
 
+        self.psi_basis = None
+        self.cov_coeff = None
+
         self.update_psi(psi)
 
 
@@ -209,9 +212,13 @@ class NewtonExtremum:
 
         return np.all(eig < 0)
 
-    def gradient_covariance(self, sigma_psi):
+    def _gradient_covariance_independent(self, sigma_psi):
         """
-        Calculate covariance of gradient uncertainty.
+        Fallback: gradient covariance from independent per-point sigma_psi.
+
+        NOTE: assumes psi errors at neighbouring grid points are independent,
+        which overestimates the gradient error for smooth, correlated errors.
+        Prefer the coefficient-covariance path.
  
         Uses central finite differences around the grid point
         nearest to the extremum.
@@ -294,14 +301,98 @@ class NewtonExtremum:
         ])
 
 
-    def location_covariance(self, sigma_psi):
+    def set_coefficient_model(self, psi_basis, cov_coeff):
         """
-        Propagate psi uncertainty into extremum location covariance.
+        Store the plasma basis responses and coefficient covariance used by
+        the coefficient-covariance uncertainty propagation.
+
+        Once set, gradient_covariance / location_covariance / location_error
+        keep their original call signature and use this model instead of the
+        independent-noise finite-difference formula.
 
         Parameters
         ----------
-        sigma_psi : ndarray
-            Standard deviation of psi.
+        psi_basis : ndarray, shape (nr, nz, K)
+            Plasma psi response per unit coefficient for each basis function
+            (plasma part only; coil contribution treated as known).
+        cov_coeff : ndarray, shape (K, K)
+            Covariance of the fitted coefficients.
+        """
+        self.psi_basis = np.asarray(psi_basis)
+        self.cov_coeff = np.asarray(cov_coeff)
+
+    def _gradient_covariance_from_coeffs(self, psi_basis, cov_coeff):
+        """
+        Sigma_grad = Jg Sigma_c Jg^T with Jg[:, k] = grad psi_k at extremum.
+        """
+        R0, Z0 = self.extremum
+        K = psi_basis.shape[-1]
+
+        Jg = np.empty((2, K))
+        for k in range(K):
+            spl_k = RectBivariateSpline(
+                self.grid.r_1d,
+                self.grid.z_1d,
+                psi_basis[..., k]
+            )
+            Jg[0, k] = spl_k.ev(R0, Z0, dx=1, dy=0)
+            Jg[1, k] = spl_k.ev(R0, Z0, dx=0, dy=1)
+
+        return Jg @ cov_coeff @ Jg.T
+
+    def gradient_covariance(self, sigma_psi=None, psi_basis=None, cov_coeff=None):
+        """
+        Calculate covariance of [psi_R, psi_Z] at the extremum.
+
+        If a coefficient model is available (passed via psi_basis/cov_coeff
+        or stored with set_coefficient_model), the covariance is propagated
+        from the coefficient covariance, which keeps the correlation between
+        grid points. Otherwise it falls back to the independent-noise
+        finite-difference formula using sigma_psi.
+
+        Parameters
+        ----------
+        sigma_psi : ndarray, optional
+            Standard deviation of psi (used only by the fallback).
+        psi_basis : ndarray (nr, nz, K), optional
+        cov_coeff : ndarray (K, K), optional
+
+        Returns
+        -------
+        ndarray, shape (2, 2)
+        """
+
+        if self.extremum is None:
+            raise RuntimeError(
+                "Run find_extremum() first."
+            )
+
+        psi_basis = self.psi_basis if psi_basis is None else psi_basis
+        cov_coeff = self.cov_coeff if cov_coeff is None else cov_coeff
+
+        if psi_basis is not None and cov_coeff is not None:
+            return self._gradient_covariance_from_coeffs(psi_basis, cov_coeff)
+
+        if sigma_psi is None:
+            raise ValueError(
+                "Provide sigma_psi, or psi_basis and cov_coeff "
+                "(or call set_coefficient_model)."
+            )
+        return self._gradient_covariance_independent(sigma_psi)
+
+
+    def location_covariance(self, sigma_psi=None, psi_basis=None, cov_coeff=None):
+        """
+        Propagate psi uncertainty into extremum location covariance.
+
+            Sigma_x = H^-1 Sigma_grad H^-T
+
+        Parameters
+        ----------
+        sigma_psi : ndarray, optional
+            Standard deviation of psi (fallback path only).
+        psi_basis, cov_coeff : optional
+            Coefficient model; see gradient_covariance.
 
         Returns
         -------
@@ -318,7 +409,7 @@ class NewtonExtremum:
             )
 
         cov_grad = self.gradient_covariance(
-            sigma_psi
+            sigma_psi, psi_basis, cov_coeff
         )
 
         Hinv = np.linalg.inv(
@@ -332,14 +423,16 @@ class NewtonExtremum:
         )
 
 
-    def location_error(self, sigma_psi):
+    def location_error(self, sigma_psi=None, psi_basis=None, cov_coeff=None):
         """
         Return 1-sigma uncertainty of extremum location.
 
         Parameters
         ----------
-        sigma_psi : ndarray
-            Standard deviation of psi.
+        sigma_psi : ndarray, optional
+            Standard deviation of psi (fallback path only).
+        psi_basis, cov_coeff : optional
+            Coefficient model; see gradient_covariance.
 
         Returns
         -------
@@ -348,12 +441,13 @@ class NewtonExtremum:
         """
 
         covariance = self.location_covariance(
-            sigma_psi
+            sigma_psi, psi_basis, cov_coeff
         )
 
         return np.sqrt(
             np.diag(covariance)
         )
+
 
 
 
