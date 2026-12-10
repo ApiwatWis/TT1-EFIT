@@ -170,9 +170,17 @@ class EFIT:
 
                 for name in self._diagnostic_used:
                     print(f'\n{name}:')
+                    print(f'    {"Index":<10} {"Weight":>15} {"Sigma":>15}')
+                    print('    ' + '-' * 42)
 
                     for i, weight in enumerate(self.individual_weights[name]):
-                        print(f'    Weight [{i:>3}] = {weight:.6e}')
+                        sigma = 1.0 / weight if weight != 0 else float('inf')
+
+                        print(
+                            f'    {i:<10} '
+                            f'{weight:>15.6e} '
+                            f'{sigma:>15.6e}'
+                        )
 
             print('-' * 80)
             print(f'All weights : {self.weights}')
@@ -377,7 +385,7 @@ class EFIT:
 
         self.constraint._add_diagnostic(
             name = 'flux_loops',
-            weights = 1/sigma[0],
+            weights = 1/sigma[0]/3.5,
             exp_function = (
                 lambda snapshot: -1 * np.asarray(snapshot["flux_loops"])[self.flux_loop_indices]
                 ),
@@ -386,7 +394,7 @@ class EFIT:
             )
         self.constraint._add_diagnostic(
             name = 'b_tangential',
-            weights = 1/sigma[1],
+            weights = 1/sigma[1]/3.5,
             exp_function = (
                 lambda snapshot: np.asarray(snapshot["b_tangential"])[self.probe_indices]
             ),
@@ -395,7 +403,7 @@ class EFIT:
         )
         self.constraint._add_diagnostic(
             name = 'b_normal',
-            weights = 1/(sigma[2] * 100.0),
+            weights = 1/(sigma[2] * 100.0 * 3.5),
             exp_function = (
                 lambda snapshot: np.asarray(snapshot["b_normal"])[self.probe_indices]
             ),
@@ -411,6 +419,18 @@ class EFIT:
             vac_function = lambda *_ : 0, # assume ip not affected by vaccum signal
             response_constructor = self._build_ip_response
         )
+
+        # XXX: manual weight setting for manuscript add setting in GUI in future
+        if self.tt1.shot == 1641:
+            self.constraint.exclude_channels(
+                ['GBP11T'] + ['GBP11N']
+            )
+
+        elif self.tt1.shot == 4048:
+            self.constraint.exclude_channels(
+                [f'FL{i}' for i in range(5)] + 
+                ['GBP5T', 'GBP6T', 'GBP11T','GBP12T'] + ['GBP5N', 'GBP6N', 'GBP11N','GBP12N']
+            )
 
     def print_weight_info(self, print_individual_weights=False):
         self.constraint._print_constraint_info(print_individual_weights)
@@ -827,23 +847,24 @@ class EFIT:
         Z_cen = np.sum(J * R * Z) * dA / d
 
         return R_cen, Z_cen
-
+    
     def cal_J_centroid_sigma(self):
         m = self.plasma.inside_plasma
         dA = self.grid.dA
         J = self.J_phi_scaled[m]
-        R = self.grid.R[m]
-        Z = self.grid.Z[m]
-        sigma_J = self.sigma_J[m]
+        R, Z = self.grid.R[m], self.grid.Z[m]
 
         d = np.sum(J * R) * dA
         R_c, Z_c = self.cal_J_centroid()
 
-        # dR_c/dJ_i = R_i (R_i - R_c) dA / d ;  dZ_c/dJ_i = R_i (Z_i - Z_c) dA / d
-        sigma_r = np.sqrt(np.sum((R * (R - R_c) * sigma_J * dA)**2)) / d
-        sigma_z = np.sqrt(np.sum((R * (Z - Z_c) * sigma_J * dA)**2)) / d
+        gR = R * (R - R_c) * dA / d                      # dR_c/dJ_i
+        gZ = R * (Z - Z_c) * dA / d                      # dZ_c/dJ_i
 
-        return sigma_r, sigma_z
+        H_in = self.plasma.calc_coeff_jacobian().reshape(self.grid.nr * self.grid.nz, -1)[m.ravel()]
+        aR, aZ = gR @ H_in, gZ @ H_in                    # dR_c/dU, dZ_c/dU  (K,)
+
+        C = self.cov_u
+        return np.sqrt(max(aR @ C @ aR, 0.0)), np.sqrt(max(aZ @ C @ aZ, 0.0))
     
     ### Main picard optimizer function ###
     def picard_optimization(self, prev_R, prev_Z,verbose = True, save_path = None):
@@ -1256,6 +1277,11 @@ class EFIT:
             self.beta_err = self.cal_beta_p_sigma(cov_u, self.plasma.calc_pressure_jacobian())
             self.li_err = self.cal_li_sigma(cov_u, H_u)
 
+            # axis location error from the coefficient covariance (keeps psi correlations);
+            # same plasma-flux response per unit coefficient as in cal_li_sigma
+            nr, nz = self.grid.nr, self.grid.nz
+            psi_basis = (self.grid.dr * self.grid.dz * self.G_plasma_matrix.reshape(nr * nz, nr * nz) @ H_u).reshape(nr, nz, -1)
+            self.newton_solver.set_coefficient_model(psi_basis, cov_u)
             self.R_err, self.Z_err = self.newton_solver.location_error(self.sigma_psi)
 
             # virial Lambda (perturbs psi through newton_solver.update_psi and restores it)
