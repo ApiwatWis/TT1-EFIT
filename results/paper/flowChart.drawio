@@ -13,7 +13,7 @@
         <mxCell id="tq1_sw57IgvThj1cqotF-15" edge="1" parent="1" source="PY63xxbPZP5ePCKRlebS-3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=16;" target="PY63xxbPZP5ePCKRlebS-6">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="PY63xxbPZP5ePCKRlebS-3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fontSize=16;" value="$$&lt;br&gt;J_\phi^k(\mathbf{r})=&lt;br&gt;\mathbf{U}^{\!\top}&lt;br&gt;\begin{bmatrix}&lt;br&gt;R\,\mathbf{y}_p(\tilde{\psi}) \\&lt;br&gt;\dfrac{\mathbf{y}_g(\tilde{\psi})}{\mu_o R}&lt;br&gt;\end{bmatrix}&lt;br&gt;$$" vertex="1">
+        <mxCell id="PY63xxbPZP5ePCKRlebS-3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fontSize=16;" value="$$&lt;br&gt;J_\phi^k(\mathbf{r})=&lt;br&gt;-\mathbf{U}^{\!\top}&lt;br&gt;\begin{bmatrix}&lt;br&gt;R\,\mathbf{y}_p(\tilde{\psi}) \\&lt;br&gt;\dfrac{\mathbf{y}_g(\tilde{\psi})}{\mu_o R}&lt;br&gt;\end{bmatrix}&lt;br&gt;$$" vertex="1">
           <mxGeometry height="98.57" width="324.37" x="262.57" y="427" as="geometry" />
         </mxCell>
         <mxCell id="PY63xxbPZP5ePCKRlebS-13" edge="1" parent="1" source="PY63xxbPZP5ePCKRlebS-6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=16;" target="PY63xxbPZP5ePCKRlebS-11">
