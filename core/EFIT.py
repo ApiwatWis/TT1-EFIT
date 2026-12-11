@@ -385,7 +385,7 @@ class EFIT:
 
         self.constraint._add_diagnostic(
             name = 'flux_loops',
-            weights = 1/sigma[0]/3.5,
+            weights = 1/sigma[0],
             exp_function = (
                 lambda snapshot: -1 * np.asarray(snapshot["flux_loops"])[self.flux_loop_indices]
                 ),
@@ -394,7 +394,7 @@ class EFIT:
             )
         self.constraint._add_diagnostic(
             name = 'b_tangential',
-            weights = 1/sigma[1]/3.5,
+            weights = 1/sigma[1],
             exp_function = (
                 lambda snapshot: np.asarray(snapshot["b_tangential"])[self.probe_indices]
             ),
@@ -403,7 +403,7 @@ class EFIT:
         )
         self.constraint._add_diagnostic(
             name = 'b_normal',
-            weights = 1/(sigma[2] * 100.0 * 3.5),
+            weights = 1/(sigma[2]),
             exp_function = (
                 lambda snapshot: np.asarray(snapshot["b_normal"])[self.probe_indices]
             ),

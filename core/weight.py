@@ -150,8 +150,20 @@ def calc_sigma(time_series: np.ndarray, solver, save_dir=None):
     residual, sim, exp_data = _calc_residual(time_series, solver)
  
     sigma = np.empty(num_diagnostics)
+
     for j in range(num_diagnostics):
-        sigma[j] = np.std(_detrend(time_series, residual[:,j]))
+        s = np.abs(sim[:, j])         # magnitude only
+        active = s > 0.1 * s.max()
+        r = residual[:, j]
+
+        if active.any():
+            offset = r[~active].mean()    # needs some silent points
+            sigma[j] = np.sqrt(np.mean((r[active] - offset)**2))
+        else:
+            sigma[j] = np.std(r)
+
+    for group in (slice(0, 5), slice(5, 17), slice(17, 29)):
+        sigma[group] = np.maximum(sigma[group], np.median(sigma[group]))
  
     if save_dir != None:
         _plot_sim_vs_exp(time_series, sim, exp_data, save_dir=save_dir)
