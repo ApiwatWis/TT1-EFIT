@@ -6,6 +6,7 @@ import pickle
 import os
 import sys
 from pathlib import Path
+from scipy.stats import hmean, gmean
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -162,8 +163,9 @@ def calc_sigma(time_series: np.ndarray, solver, save_dir=None):
         else:
             sigma[j] = np.std(r)
 
-    for group in (slice(0, 5), slice(5, 17), slice(17, 29)):
-        sigma[group] = np.maximum(sigma[group], np.median(sigma[group]))
+    # for group in (slice(0, 5), slice(5, 17), slice(17, 29)):
+    # # #     # sigma[group] = np.maximum(sigma[group], np.mean(sigma[group]))
+    #     sigma[group] = np.maximum(sigma[group], hmean(sigma[group]))
  
     if save_dir != None:
         _plot_sim_vs_exp(time_series, sim, exp_data, save_dir=save_dir)

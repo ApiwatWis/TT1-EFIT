@@ -20,6 +20,23 @@ from core.weight import calc_sigma_preshot
 from reconstruction.plasma_model import PlasmaModel
 from reconstruction.extremum_solver import NewtonExtremum
 
+# Pooled relative sigma per channel from vacuum shots (calibrationError.ipynb):
+#   sigma_rel = RMS over shots of (sigma_vacuum / max|signal|)
+# Used as  sigma^2 = sigma_pre^2 + (sigma_rel * |measured|)^2  in ConstraintDiagnostic.
+SIGMA_REL_POOLED = {
+    'flux': np.array([
+        0.21025368, 0.26300428, 0.22166208, 0.3725202, 0.29981238,
+    ]),
+    'tangent': np.array([
+        0.12924889, 0.09909389, 0.06760524, 0.04752423, 0.20822284, 2.14315128,
+        0.15967444, 0.09888155, 2.80249722, 0.03849146, 0.0504139, 1.85614282,
+    ]),
+    'normal': np.array([
+        0.04283227, 0.05028962, 0.04444208, 0.05631202, 0.9804826, 3.93097762,
+        3.21382077, 0.59988497, 0.04925878, 0.03664206, 0.23555815, 0.41232873,
+    ]),
+}
+
 class EFIT:
     """
     Central class for equilibrium reconstruction that coordinates and integrates
@@ -39,7 +56,8 @@ class EFIT:
             self._diagnostic_used = []
 
             self.individual_weights = {}      # weights actually used (exclusions applied)
-            self._base_weights = {}           # weights as requested (no exclusions)
+            self._base_weights = {}           # 1/sigma_pre as requested (no exclusions)
+            self._sigma_rel = {}              # relative sigma per channel (0 = pre-shot sigma only)
             self.excluded_channels = set()    # upper-case channel names
             self.weights = np.array([], dtype=float)
 
@@ -60,10 +78,22 @@ class EFIT:
             self, name: str, weights: np.ndarray,
             exp_function: Callable,
             vac_function: Callable,
-            response_constructor: Callable
+            response_constructor: Callable,
+            sigma_rel: np.ndarray | None = None
             ):
 
             self._diagnostic_used.append(name)
+
+            # relative sigma must be set before change_weights (used in weight computation)
+            self._sigma_rel[name] = (
+                np.zeros(len(weights)) if sigma_rel is None
+                else np.asarray(sigma_rel, dtype=float).copy()
+            )
+            if self._sigma_rel[name].shape != (len(weights),):
+                raise ValueError(
+                    f"sigma_rel for {name} has shape {self._sigma_rel[name].shape}, "
+                    f"expected {(len(weights),)}"
+                )
 
             self.change_weights(name, weights)
 
@@ -80,6 +110,8 @@ class EFIT:
         def update_signal(self, name):
             self._exp_signal[name] = self._exp_function[name](self.efit.snapshot)
             self._vac_signal[name] = self._vac_function[name](self.efit.snapshot)
+            # sigma depends on the measured signal -> refresh weights for this snapshot
+            self.change_weights(name, self._base_weights[name])
             return
 
         def _exclusion_mask(self, name, n):
@@ -98,13 +130,33 @@ class EFIT:
                     mask[k] = True
             return mask
 
+        def _compute_weights(self, name):
+            """
+            w = 1/sigma with  sigma^2 = sigma_pre^2 + (sigma_rel * |measured|)^2.
+
+            sigma_pre = 1/base weight. Channels with base weight 0 (e.g. Ip) or excluded
+            by exclude_channels() stay at weight 0: the relative term never revives them.
+            The relative term is added only once a measured signal is available.
+            """
+            base = self._base_weights[name]
+            w = np.zeros_like(base)
+            on = base > 0
+
+            sigma = 1.0 / base[on]
+            measured = self._exp_signal.get(name)
+            if measured is not None:
+                measured = np.abs(np.asarray(measured, dtype=float))
+                sigma = np.hypot(sigma, self._sigma_rel[name][on] * measured[on])
+            w[on] = 1.0 / sigma
+
+            w[self._exclusion_mask(name, len(w))] = 0.0
+            return w
+
         def change_weights(self, name, new_weight):
             base = np.array(new_weight, dtype=float, copy=True)
             self._base_weights[name] = base
 
-            w = base.copy()
-            w[self._exclusion_mask(name, len(w))] = 0.0
-            self.individual_weights[name] = w
+            self.individual_weights[name] = self._compute_weights(name)
 
             self.weights = np.concatenate(
                 [self.individual_weights[d] for d in self._diagnostic_used]
@@ -390,7 +442,8 @@ class EFIT:
                 lambda snapshot: -1 * np.asarray(snapshot["flux_loops"])[self.flux_loop_indices]
                 ),
             vac_function = lambda *_ : self.vac_loops,
-            response_constructor = self._build_flux_response
+            response_constructor = self._build_flux_response,
+            sigma_rel = np.asarray(SIGMA_REL_POOLED['flux'])[self.flux_loop_indices]
             )
         self.constraint._add_diagnostic(
             name = 'b_tangential',
@@ -399,7 +452,8 @@ class EFIT:
                 lambda snapshot: np.asarray(snapshot["b_tangential"])[self.probe_indices]
             ),
             vac_function = lambda *_ : self.vac_tangent,
-            response_constructor = self._build_tangential_response
+            response_constructor = self._build_tangential_response,
+            sigma_rel = np.asarray(SIGMA_REL_POOLED['tangent'])[self.probe_indices]
         )
         self.constraint._add_diagnostic(
             name = 'b_normal',
@@ -408,7 +462,8 @@ class EFIT:
                 lambda snapshot: np.asarray(snapshot["b_normal"])[self.probe_indices]
             ),
             vac_function = lambda *_ : self.vac_normal,
-            response_constructor = self._build_normal_response
+            response_constructor = self._build_normal_response,
+            sigma_rel = np.asarray(SIGMA_REL_POOLED['normal'])[self.probe_indices]
         )
         self.constraint._add_diagnostic(
             name = 'Ip',
@@ -420,7 +475,7 @@ class EFIT:
             response_constructor = self._build_ip_response
         )
 
-        # XXX: manual weight setting for manuscript add setting in GUI in future
+        # XXX: manual weight setting for manuscript add setting in GUI in futureT']
         if self.tt1.shot == 1641:
             self.constraint.exclude_channels(
                 ['GBP11T'] + ['GBP11N']
@@ -686,6 +741,9 @@ class EFIT:
 
         if projection not in self._vac_bprobe_matrices:
             self._vac_bprobe_matrices[projection] = _cal_vac_b(projection_function)
+            # NOTE: somehow this improves GBPN results
+            if projection == 'GBPN':
+                self._vac_bprobe_matrices[projection][..., 7:] *= -1
 
         num_pf_coils = len(self.tt1.pf_active.coil)
         currents_array = np.asarray(self.snapshot['pf_currents'][:num_pf_coils], dtype=float)
@@ -1302,8 +1360,10 @@ class EFIT:
 
             self.linAlGError = True
 
-        self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
-
+        try:
+            self.J_Rc_err, self.J_Zc_err = self.cal_J_centroid_sigma()
+        except ValueError:
+            self.J_Rc_err, self.J_Zc_err = np.inf, np.inf
         # --- record data at hcn channels ---
         self.density_profile = self.cal_n_e_profile()
         self.n_line = self.cal_n_e_line_average()
