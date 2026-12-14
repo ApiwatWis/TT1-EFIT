@@ -1046,7 +1046,7 @@ class EFIT:
             if delta_psi_ > prev_delta_psi * 10:
                 if verbose:
                     print(f"100x delta_psi increased ({prev_delta_psi:.4e} -> {delta_psi_:.4e}), stopping at iteration {iteration}")
-                # break
+                break
             prev_delta_psi = delta_psi_
                 
             # Update for next iteration
