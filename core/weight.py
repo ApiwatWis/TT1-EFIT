@@ -154,7 +154,7 @@ def calc_sigma(time_series: np.ndarray, solver, save_dir=None):
 
     for j in range(num_diagnostics):
         s = np.abs(sim[:, j])         # magnitude only
-        active = s > 0.1 * s.max()
+        active = s > 0.10 * s.max()
         r = residual[:, j]
 
         if active.any():

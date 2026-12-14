@@ -37,6 +37,38 @@ SIGMA_REL_POOLED = {
     ]),
 }
 
+# Error model for the magnetic probes (fitted on the HDF-active vacuum shots 2074/2077/2078/2509):
+#   sigma^2 = sigma_pre^2 + (eps_c * S)^2 + (eps_f * I_f)^2
+#   S   : measured probe signal       I_f : |current| of pf_currents[HDF_CURRENT_INDEX]
+#   eps_c [-], eps_f [signal units / A]; sd_* = bootstrap std over shots (resampled whole shots).
+# For GBPT/GBPN these replace the pooled sigma_rel entries above (flux loops still use those).
+HDF_CURRENT_INDEX = 7
+EPS_ADD_SD = False      # True: eps_eff = sqrt(eps^2 + sd^2), i.e. fit uncertainty added in quadrature
+
+EPS_HDF_MODEL = {
+    'GBPT': dict(
+        eps_c=np.array([0.0382, 0.0248, 0.0388, 0.0236, 0.0705, 1.27, 0.172, 0.195, 0.0, 0.0561, 0.0388, 0.0679]),
+        sd_c=np.array([0.0128, 0.0113, 0.00284, 0.00154, 0.00251, 0.00883, 0.0236, 0.00201, 0.987, 0.00123, 0.00221, 0.000713]),
+        eps_f=np.array([1.93e-06, 1.06e-05, 2.37e-05, 0.0, 0.0, 0.000148, 0.0, 1.54e-05, 0.00013, 0.0, 0.0, 1.35e-05]),
+        sd_f=np.array([7.15e-07, 1.53e-07, 4.74e-07, 0.0, 0.0, 8.66e-06, 5.97e-07, 2.07e-06, 3.85e-05, 0.0, 0.0, 1.92e-06]),
+    ),
+    'GBPN': dict(
+        eps_c=np.array([0.0314, 0.0355, 0.044, 0.0572, 0.137, 0.662, 0.53, 1.13, 0.0796, 0.0434, 0.12, 0.284]),
+        sd_c=np.array([0.000135, 0.000251, 0.00111, 0.000723, 0.00284, 0.0486, 0.021, 0.186, 0.00305, 0.000307, 0.0485, 0.00431]),
+        eps_f=np.array([0.0, 0.0, 5.74e-05, 7.17e-05, 7.99e-05, 0.0, 3.7e-05, 0.000109, 7.11e-05, 5.33e-05, 5.73e-05, 3.38e-05]),
+        sd_f=np.array([0.0, 0.0, 8.52e-08, 8.21e-08, 4.79e-07, 1.75e-05, 1.58e-05, 2.97e-06, 4.64e-07, 1.44e-07, 8.87e-07, 1.94e-06]),
+    ),
+}
+
+
+def eps_hdf_model(probe_type):
+    """(eps_c, eps_f) arrays for 'GBPT' or 'GBPN', with the fit sd added in quadrature if EPS_ADD_SD."""
+    m = EPS_HDF_MODEL[probe_type]
+    if EPS_ADD_SD:
+        return np.hypot(m['eps_c'], m['sd_c']), np.hypot(m['eps_f'], m['sd_f'])
+    return m['eps_c'].copy(), m['eps_f'].copy()
+
+
 class EFIT:
     """
     Central class for equilibrium reconstruction that coordinates and integrates
@@ -57,7 +89,8 @@ class EFIT:
 
             self.individual_weights = {}      # weights actually used (exclusions applied)
             self._base_weights = {}           # 1/sigma_pre as requested (no exclusions)
-            self._sigma_rel = {}              # relative sigma per channel (0 = pre-shot sigma only)
+            self._sigma_rel = {}              # eps_c per channel: error proportional to the signal
+            self._eps_f = {}                  # eps_f per channel: error proportional to |I_HDF|
             self.excluded_channels = set()    # upper-case channel names
             self.weights = np.array([], dtype=float)
 
@@ -79,7 +112,8 @@ class EFIT:
             exp_function: Callable,
             vac_function: Callable,
             response_constructor: Callable,
-            sigma_rel: np.ndarray | None = None
+            sigma_rel: np.ndarray | None = None,
+            eps_f: np.ndarray | None = None
             ):
 
             self._diagnostic_used.append(name)
@@ -92,6 +126,16 @@ class EFIT:
             if self._sigma_rel[name].shape != (len(weights),):
                 raise ValueError(
                     f"sigma_rel for {name} has shape {self._sigma_rel[name].shape}, "
+                    f"expected {(len(weights),)}"
+                )
+
+            self._eps_f[name] = (
+                np.zeros(len(weights)) if eps_f is None
+                else np.asarray(eps_f, dtype=float).copy()
+            )
+            if self._eps_f[name].shape != (len(weights),):
+                raise ValueError(
+                    f"eps_f for {name} has shape {self._eps_f[name].shape}, "
                     f"expected {(len(weights),)}"
                 )
 
@@ -132,22 +176,26 @@ class EFIT:
 
         def _compute_weights(self, name):
             """
-            w = 1/sigma with  sigma^2 = sigma_pre^2 + (sigma_rel * |measured|)^2.
+            w = 1/sigma with
+                sigma^2 = sigma_pre^2 + (eps_c * |measured|)^2 + (eps_f * |I_HDF|)^2
 
             sigma_pre = 1/base weight. Channels with base weight 0 (e.g. Ip) or excluded
-            by exclude_channels() stay at weight 0: the relative term never revives them.
-            The relative term is added only once a measured signal is available.
+            by exclude_channels() stay at weight 0: the added terms never revive them.
+            The added terms are used only once a measured signal is available.
             """
             base = self._base_weights[name]
             w = np.zeros_like(base)
             on = base > 0
 
-            sigma = 1.0 / base[on]
+            var = (1.0 / base[on]) ** 2
             measured = self._exp_signal.get(name)
             if measured is not None:
                 measured = np.abs(np.asarray(measured, dtype=float))
-                sigma = np.hypot(sigma, self._sigma_rel[name][on] * measured[on])
-            w[on] = 1.0 / sigma
+                var = var + (self._sigma_rel[name][on] * measured[on]) ** 2
+                if np.any(self._eps_f[name]):
+                    i_hdf = abs(float(self.efit.snapshot['pf_currents'][HDF_CURRENT_INDEX]))
+                    var = var + (self._eps_f[name][on] * i_hdf) ** 2
+            w[on] = 1.0 / np.sqrt(var)
 
             w[self._exclusion_mask(name, len(w))] = 0.0
             return w
@@ -453,17 +501,19 @@ class EFIT:
             ),
             vac_function = lambda *_ : self.vac_tangent,
             response_constructor = self._build_tangential_response,
-            sigma_rel = np.asarray(SIGMA_REL_POOLED['tangent'])[self.probe_indices]
+            sigma_rel = eps_hdf_model('GBPT')[0][self.probe_indices],
+            eps_f = eps_hdf_model('GBPT')[1][self.probe_indices]
         )
         self.constraint._add_diagnostic(
             name = 'b_normal',
-            weights = 1/(sigma[2]),
+            weights = 1/sigma[2],
             exp_function = (
                 lambda snapshot: np.asarray(snapshot["b_normal"])[self.probe_indices]
             ),
             vac_function = lambda *_ : self.vac_normal,
             response_constructor = self._build_normal_response,
-            sigma_rel = np.asarray(SIGMA_REL_POOLED['normal'])[self.probe_indices]
+            sigma_rel = eps_hdf_model('GBPN')[0][self.probe_indices],
+            eps_f = eps_hdf_model('GBPN')[1][self.probe_indices]
         )
         self.constraint._add_diagnostic(
             name = 'Ip',
@@ -549,7 +599,7 @@ class EFIT:
         return (g_br * np.cos(theta)) - (g_bz * np.sin(theta))
 
     def _normal_projection(self, g_br, g_bz, theta):
-        return ((-g_br * np.sin(theta)) - (g_bz * np.cos(theta)))*-1
+        return ((-g_br * np.sin(theta)) - (g_bz * np.cos(theta))) * -1
 
     def _projection_helper(self, basis, probe_idx, projection_function):
         theta = self.bprobe_pos[probe_idx][-1]
@@ -741,9 +791,9 @@ class EFIT:
 
         if projection not in self._vac_bprobe_matrices:
             self._vac_bprobe_matrices[projection] = _cal_vac_b(projection_function)
-            # NOTE: somehow this improves GBPN results
-            if projection == 'GBPN':
-                self._vac_bprobe_matrices[projection][..., 7:] *= -1
+            # # NOTE: somehow this improves GBPN results
+            # if projection == 'GBPN':
+            #     self._vac_bprobe_matrices[projection][..., 7:] *= -1
 
         num_pf_coils = len(self.tt1.pf_active.coil)
         currents_array = np.asarray(self.snapshot['pf_currents'][:num_pf_coils], dtype=float)
@@ -996,7 +1046,7 @@ class EFIT:
             if delta_psi_ > prev_delta_psi * 10:
                 if verbose:
                     print(f"100x delta_psi increased ({prev_delta_psi:.4e} -> {delta_psi_:.4e}), stopping at iteration {iteration}")
-                break
+                # break
             prev_delta_psi = delta_psi_
                 
             # Update for next iteration
@@ -1462,7 +1512,7 @@ class EFIT:
 
         return g
     
-    def save_geqdsk(self):
+    def save_geqdsk(self, save_name = None):
         psi_axis = self.newton_solver.spl.ev(self.R_axis, self.Z_axis)
         psi_edge = self.cal_psi_edge()
 
@@ -1554,9 +1604,14 @@ class EFIT:
 
         geqdsk_dir = os.path.join('results', 'shots', str(self.tt1.shot), 'geqdsk')
         os.makedirs(geqdsk_dir, exist_ok=True)
+
+        name = f'GEQDSK_{self.tt1.shot}_{self._current_time:.5f}'
+        if save_name is not None:
+            name = save_name
+
         filename = os.path.join(
             geqdsk_dir,
-            f'GEQDSK_{self.tt1.shot}_{self._current_time:.5f}'
+            name
         )
 
         with open(filename, 'w') as fh:
